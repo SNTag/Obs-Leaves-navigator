@@ -27,7 +27,7 @@ __export(main_exports, {
   default: () => LeavesNavigatorPlugin
 });
 module.exports = __toCommonJS(main_exports);
-var import_obsidian5 = require("obsidian");
+var import_obsidian6 = require("obsidian");
 
 // src/branchIndex.ts
 var import_obsidian = require("obsidian");
@@ -38,18 +38,76 @@ var DEFAULT_SETTINGS = {
   branchFolder: "Atlas/Branches",
   branchProperty: "Obs type",
   branchValue: "Branch",
+  branchField: "branch",
   membershipFields: "projects, related",
   includeBacklinks: true,
   relatedFallbackToRandom: true,
   openInNewTab: false,
   recentHistorySize: 10,
-  focusedBranch: ""
+  focusedBranch: "",
+  studyBranches: [],
+  studyOrder: "title",
+  studyWrap: true,
+  studyReadingView: true,
+  studyArrowKeys: true,
+  studyShowBar: true,
+  studyIncludeBranchNote: false
 };
 function trimSlashes(path) {
   return path.trim().replace(/^\/+|\/+$/g, "");
 }
 function parseFieldList(raw) {
   return raw.split(",").map((s) => s.trim()).filter((s) => s.length > 0);
+}
+
+// src/util.ts
+function flattenValues(value) {
+  const out = [];
+  const walk = (v) => {
+    if (Array.isArray(v)) v.forEach(walk);
+    else if (typeof v === "string") {
+      if (v.trim()) out.push(v.trim());
+    } else if (typeof v === "number") out.push(String(v));
+  };
+  walk(value);
+  return out;
+}
+function getProperty(frontmatter, name) {
+  if (!frontmatter || !name) return void 0;
+  if (name in frontmatter) return frontmatter[name];
+  const lower = name.toLowerCase();
+  const key = Object.keys(frontmatter).find((k) => k.toLowerCase() === lower);
+  return key === void 0 ? void 0 : frontmatter[key];
+}
+function linkpathOf(value) {
+  let s = value.trim().replace(/^["']|["']$/g, "");
+  const wiki = s.match(/^!?\[\[([^\]]+)\]\]$/);
+  const md = s.match(/^!?\[[^\]]*\]\(([^)]+)\)$/);
+  if (wiki) {
+    s = wiki[1];
+  } else if (md) {
+    try {
+      s = decodeURI(md[1]);
+    } catch (e) {
+      s = md[1];
+    }
+  }
+  s = s.split("|")[0].split("#")[0].trim();
+  return s.replace(/\.md$/i, "");
+}
+function shuffled(items, rand = Math.random) {
+  const a = items.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+function step(index, delta, len, wrap) {
+  if (len <= 0) return -1;
+  const n = index + delta;
+  if (wrap) return (n % len + len) % len;
+  return Math.max(0, Math.min(len - 1, n));
 }
 
 // src/branchIndex.ts
@@ -159,27 +217,24 @@ var BranchIndex = class {
     this.branches = branches;
   }
   looksLikeBranch(file, s) {
-    var _a, _b;
+    var _a;
     const folder = trimSlashes(s.branchFolder);
     if (folder && !file.path.startsWith(folder + "/")) return false;
     const prop = s.branchProperty.trim();
     if (!prop) return true;
-    const value = (_b = (_a = this.app.metadataCache.getFileCache(file)) == null ? void 0 : _a.frontmatter) == null ? void 0 : _b[prop];
+    const value = getProperty((_a = this.app.metadataCache.getFileCache(file)) == null ? void 0 : _a.frontmatter, prop);
     const wanted = s.branchValue.trim().toLowerCase();
-    const values = Array.isArray(value) ? value : [value];
-    return values.some((v) => typeof v === "string" && v.trim().toLowerCase() === wanted);
+    return flattenValues(value).some((v) => linkpathOf(v).toLowerCase() === wanted);
   }
-  /** Raw string values of the membership fields. */
+  /** Raw string values of the branch field and the membership fields. */
   fieldValues(file) {
     var _a;
     const fm = (_a = this.app.metadataCache.getFileCache(file)) == null ? void 0 : _a.frontmatter;
     if (!fm) return [];
+    const s = this.getSettings();
+    const fields = new Set([s.branchField.trim(), ...parseFieldList(s.membershipFields)].filter(Boolean));
     const out = [];
-    for (const field of parseFieldList(this.getSettings().membershipFields)) {
-      const raw = fm[field];
-      const values = Array.isArray(raw) ? raw : [raw];
-      for (const v of values) if (typeof v === "string" && v.trim()) out.push(v);
-    }
+    for (const field of fields) out.push(...flattenValues(getProperty(fm, field)));
     return out;
   }
   fieldTargets(file) {
@@ -211,22 +266,6 @@ var BranchIndex = class {
     return out.sort((a, b) => a.basename.localeCompare(b.basename));
   }
 };
-function linkpathOf(value) {
-  let s = value.trim();
-  const wiki = s.match(/^!?\[\[([^\]]+)\]\]$/);
-  const md = s.match(/^!?\[[^\]]*\]\(([^)]+)\)$/);
-  if (wiki) {
-    s = wiki[1];
-  } else if (md) {
-    try {
-      s = decodeURI(md[1]);
-    } catch (e) {
-      s = md[1];
-    }
-  }
-  s = s.split("|")[0].split("#")[0].trim();
-  return s.replace(/\.md$/i, "");
-}
 
 // src/modals.ts
 var import_obsidian2 = require("obsidian");
@@ -309,6 +348,11 @@ var LeavesNavigatorSettingTab = class extends import_obsidian3.PluginSettingTab 
       "Leaves live under this folder. A note in <folder>/<Branch>/ belongs to that branch; any other note here belongs to every branch its membership fields point to.",
       "leavesRoot"
     );
+    text(
+      "Branch field",
+      'Frontmatter property on a leaf that names its branch(es) directly, e.g. branch: "[[Finance]]". Leave empty to skip.',
+      "branchField"
+    );
     text("Membership fields", "Comma-separated frontmatter fields that link a leaf to its branches.", "membershipFields");
     new import_obsidian3.Setting(containerEl).setName("Navigation").setHeading();
     new import_obsidian3.Setting(containerEl).setName("Count backlinks as related").setDesc("Leaves that link to the current note count as related, as well as the leaves it links to.").addToggle(
@@ -335,6 +379,37 @@ var LeavesNavigatorSettingTab = class extends import_obsidian3.PluginSettingTab 
         await this.plugin.saveSettings();
       })
     );
+    new import_obsidian3.Setting(containerEl).setName("Study mode").setHeading();
+    new import_obsidian3.Setting(containerEl).setName("Order").setDesc("Order in which study mode flips through the selected branches' leaves.").addDropdown(
+      (d) => d.addOptions({
+        title: "Title (A\u2192Z)",
+        branch: "Branch, then title",
+        modified: "Recently modified first",
+        created: "Recently created first",
+        shuffle: "Shuffle"
+      }).setValue(s.studyOrder).onChange(async (v) => {
+        s.studyOrder = v;
+        await this.plugin.saveSettings();
+        await this.plugin.study.rebuild();
+      })
+    );
+    const toggle = (name, desc, key) => new import_obsidian3.Setting(containerEl).setName(name).setDesc(desc).addToggle(
+      (t) => t.setValue(s[key]).onChange(async (v) => {
+        s[key] = v;
+        await this.plugin.saveSettings();
+        if (key === "studyIncludeBranchNote") await this.plugin.study.rebuild();
+        this.plugin.study.renderBar();
+      })
+    );
+    toggle("Wrap around", "After the last note, go back to the first (and the other way round).", "studyWrap");
+    toggle(
+      "Open in reading view",
+      "Open study notes in reading view, so \u2190/\u2192 always flip notes instead of moving the cursor.",
+      "studyReadingView"
+    );
+    toggle("Arrow keys", "\u2190 and \u2192 go to the previous and next note while studying, except while typing.", "studyArrowKeys");
+    toggle("Floating buttons", "Show the \u25C0 n / N \u25B6 bar at the bottom of the window while studying.", "studyShowBar");
+    toggle("Include branch notes", "Put each selected branch note before its leaves.", "studyIncludeBranchNote");
   }
   updateCount() {
     if (!this.countEl) return;
@@ -346,13 +421,244 @@ var LeavesNavigatorSettingTab = class extends import_obsidian3.PluginSettingTab 
   }
 };
 
-// src/view.ts
+// src/study.ts
 var import_obsidian4 = require("obsidian");
+var StudySession = class {
+  constructor(plugin) {
+    this.plugin = plugin;
+    this.active = false;
+    this.queue = [];
+    this.index = -1;
+    this.barEl = null;
+    /** Set while we open a file ourselves, so file-open doesn't fight us. */
+    this.navigating = false;
+  }
+  get current() {
+    var _a;
+    return (_a = this.queue[this.index]) != null ? _a : null;
+  }
+  /** Selected branch notes that still exist and still count as branches. */
+  selectedBranches() {
+    const wanted = new Set(this.plugin.settings.studyBranches);
+    return this.plugin.index.getBranches().filter((b) => wanted.has(b.path));
+  }
+  async start() {
+    if (!this.selectedBranches().length) {
+      const focused = this.plugin.getFocusedBranch();
+      if (!focused) {
+        new import_obsidian4.Notice("Leaves navigator: tick at least one branch to study.");
+        void this.plugin.activateView();
+        return;
+      }
+      this.plugin.settings.studyBranches = [focused.path];
+      await this.plugin.saveSettings();
+    }
+    this.queue = this.buildQueue();
+    if (!this.queue.length) {
+      new import_obsidian4.Notice("Leaves navigator: the selected branches have no leaves.");
+      return;
+    }
+    this.active = true;
+    const open = this.plugin.currentFile();
+    const at = open ? this.queue.findIndex((f) => f.path === open.path) : -1;
+    this.index = at >= 0 ? at : 0;
+    await this.openCurrent();
+    new import_obsidian4.Notice(`Studying ${this.queue.length} notes. Use \u25C0 \u25B6 or \u2190/\u2192.`);
+    this.changed();
+  }
+  stop() {
+    if (!this.active) return;
+    this.active = false;
+    this.queue = [];
+    this.index = -1;
+    this.changed();
+  }
+  async toggle() {
+    if (this.active) this.stop();
+    else await this.start();
+  }
+  /**
+   * Rebuild after the selection or vault changed, keeping the current note if
+   * possible. `navigate` = open another note if the current one dropped out.
+   */
+  async rebuild(navigate = true) {
+    if (!this.active) return;
+    const keep = this.current;
+    const order = this.plugin.settings.studyOrder;
+    const fresh = this.buildQueue();
+    if (order === "shuffle") {
+      const freshPaths = new Set(fresh.map((f) => f.path));
+      const kept = this.queue.filter((f) => freshPaths.has(f.path));
+      const keptPaths = new Set(kept.map((f) => f.path));
+      this.queue = [...kept, ...fresh.filter((f) => !keptPaths.has(f.path))];
+    } else {
+      this.queue = fresh;
+    }
+    if (!this.queue.length) {
+      this.stop();
+      new import_obsidian4.Notice("Leaves navigator: no leaves left in the selected branches.");
+      return;
+    }
+    const at = keep ? this.queue.findIndex((f) => f.path === keep.path) : -1;
+    this.index = at >= 0 ? at : Math.min(Math.max(this.index, 0), this.queue.length - 1);
+    if (at < 0 && navigate) await this.openCurrent();
+    this.changed();
+  }
+  reshuffle() {
+    if (!this.active) return;
+    const keep = this.current;
+    this.queue = shuffled(this.queue);
+    if (keep) this.queue = [keep, ...this.queue.filter((f) => f !== keep)];
+    this.index = 0;
+    this.changed();
+    new import_obsidian4.Notice("Study queue shuffled.");
+  }
+  async next() {
+    await this.move(1);
+  }
+  async prev() {
+    await this.move(-1);
+  }
+  async goTo(i) {
+    if (!this.active || i < 0 || i >= this.queue.length) return;
+    this.index = i;
+    await this.openCurrent();
+    this.changed();
+  }
+  async move(delta) {
+    if (!this.active) {
+      await this.start();
+      return;
+    }
+    const n = step(this.index, delta, this.queue.length, this.plugin.settings.studyWrap);
+    if (n === this.index) {
+      new import_obsidian4.Notice(delta > 0 ? "Last note in the study queue." : "First note in the study queue.");
+      return;
+    }
+    this.index = n;
+    await this.openCurrent();
+    this.changed();
+  }
+  async openCurrent() {
+    const file = this.current;
+    if (!file) return;
+    this.navigating = true;
+    try {
+      await this.plugin.openFile(file, false, this.plugin.settings.studyReadingView ? "preview" : void 0);
+    } finally {
+      this.navigating = false;
+    }
+  }
+  /** Keep the position in sync when a queued note is opened some other way. */
+  onFileOpen(file) {
+    if (!this.active || this.navigating || !file) return;
+    const i = this.queue.findIndex((f) => f.path === file.path);
+    if (i >= 0 && i !== this.index) {
+      this.index = i;
+      this.changed();
+    }
+  }
+  onKeydown(evt) {
+    var _a, _b;
+    if (!this.active || !this.plugin.settings.studyArrowKeys) return;
+    if (evt.key !== "ArrowLeft" && evt.key !== "ArrowRight") return;
+    if (evt.ctrlKey || evt.metaKey || evt.altKey || evt.shiftKey) return;
+    if (isTyping(evt.target)) return;
+    const doc = (_b = (_a = evt.target) == null ? void 0 : _a.ownerDocument) != null ? _b : activeDocument;
+    if (doc.querySelector(".modal-container")) return;
+    evt.preventDefault();
+    evt.stopPropagation();
+    void (evt.key === "ArrowLeft" ? this.prev() : this.next());
+  }
+  buildQueue() {
+    const s = this.plugin.settings;
+    const index = this.plugin.index;
+    const branches = this.selectedBranches();
+    const seen = /* @__PURE__ */ new Set();
+    const dedupe = (files) => files.filter((f) => seen.has(f.path) ? false : (seen.add(f.path), true));
+    if (s.studyOrder === "branch") {
+      return dedupe(
+        branches.flatMap((b) => [...s.studyIncludeBranchNote ? [b] : [], ...index.getLeaves(b)])
+      );
+    }
+    const head = s.studyIncludeBranchNote ? dedupe(branches) : [];
+    let leaves = dedupe(branches.flatMap((b) => index.getLeaves(b)));
+    switch (s.studyOrder) {
+      case "title":
+        leaves.sort((a, b) => a.basename.localeCompare(b.basename, void 0, { numeric: true }));
+        break;
+      case "modified":
+        leaves.sort((a, b) => b.stat.mtime - a.stat.mtime);
+        break;
+      case "created":
+        leaves.sort((a, b) => b.stat.ctime - a.stat.ctime);
+        break;
+      case "shuffle":
+        leaves = shuffled(leaves);
+        break;
+    }
+    return [...head, ...leaves];
+  }
+  changed() {
+    this.renderBar();
+    this.plugin.refresh();
+  }
+  /** Floating ◀ n / N ▶ bar at the bottom of the window. */
+  renderBar() {
+    var _a;
+    if (!this.active || !this.plugin.settings.studyShowBar) {
+      (_a = this.barEl) == null ? void 0 : _a.remove();
+      this.barEl = null;
+      return;
+    }
+    if (!this.barEl) this.barEl = document.body.createDiv({ cls: "leaves-nav-bar" });
+    const bar = this.barEl;
+    bar.empty();
+    const button = (icon, label, onClick, cls = "") => {
+      const b = bar.createEl("button", { cls: `clickable-icon leaves-nav-bar-btn ${cls}` });
+      b.setAttr("aria-label", label);
+      (0, import_obsidian4.setIcon)(b, icon);
+      b.addEventListener("click", (e) => {
+        e.preventDefault();
+        onClick();
+      });
+    };
+    button("chevron-left", "Previous (\u2190)", () => void this.prev(), "is-big");
+    const info = bar.createDiv({ cls: "leaves-nav-bar-info" });
+    info.createDiv({ cls: "leaves-nav-bar-pos", text: `${this.index + 1} / ${this.queue.length}` });
+    const file = this.current;
+    if (file) {
+      info.createDiv({ cls: "leaves-nav-bar-title", text: file.basename });
+      const selected = new Set(this.plugin.settings.studyBranches);
+      const names = this.plugin.index.branchesOf(file).filter((b) => selected.has(b.path)).map((b) => b.basename);
+      if (names.length) info.createDiv({ cls: "leaves-nav-bar-branch", text: names.join(", ") });
+    }
+    button("chevron-right", "Next (\u2192)", () => void this.next(), "is-big");
+    button("shuffle", "Shuffle queue", () => this.reshuffle());
+    button("x", "Stop studying", () => this.stop());
+  }
+  destroy() {
+    var _a;
+    (_a = this.barEl) == null ? void 0 : _a.remove();
+    this.barEl = null;
+  }
+};
+function isTyping(target) {
+  const el = target;
+  if (!el || typeof el.closest !== "function") return false;
+  if (el.isContentEditable) return true;
+  return !!el.closest("input, textarea, select, [contenteditable='true'], [contenteditable='']");
+}
+
+// src/view.ts
+var import_obsidian5 = require("obsidian");
 var VIEW_TYPE_LEAVES_NAVIGATOR = "leaves-navigator-view";
-var LeavesNavigatorView = class extends import_obsidian4.ItemView {
+var LeavesNavigatorView = class extends import_obsidian5.ItemView {
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;
+    this.studyFilter = "";
+    this.studyListOpen = true;
   }
   getViewType() {
     return VIEW_TYPE_LEAVES_NAVIGATOR;
@@ -367,10 +673,24 @@ var LeavesNavigatorView = class extends import_obsidian4.ItemView {
     this.render();
   }
   render() {
+    var _a, _b;
+    const root = this.contentEl;
+    const scroll = (_b = (_a = root.querySelector(".leaves-nav-study-list")) == null ? void 0 : _a.scrollTop) != null ? _b : 0;
+    const hadFocus = root.querySelector(".leaves-nav-filter") === activeDocument.activeElement;
+    root.empty();
+    root.addClass("leaves-nav");
+    this.renderFocus(root.createDiv({ cls: "leaves-nav-group" }));
+    this.renderStudy(root.createDiv({ cls: "leaves-nav-group leaves-nav-study" }));
+    const list = root.querySelector(".leaves-nav-study-list");
+    if (list) list.scrollTop = scroll;
+    if (hadFocus) {
+      const input = root.querySelector(".leaves-nav-filter");
+      input == null ? void 0 : input.focus();
+      input == null ? void 0 : input.setSelectionRange(input.value.length, input.value.length);
+    }
+  }
+  renderFocus(el) {
     const { plugin } = this;
-    const el = this.contentEl;
-    el.empty();
-    el.addClass("leaves-nav");
     const branch = plugin.getFocusedBranch();
     const branches = plugin.index.getBranches();
     const pickRow = el.createDiv({ cls: "leaves-nav-row" });
@@ -438,15 +758,88 @@ var LeavesNavigatorView = class extends import_obsidian4.ItemView {
       });
     }
   }
+  renderStudy(el) {
+    const { plugin } = this;
+    const { study, settings } = plugin;
+    const branches = plugin.index.getBranches();
+    if (!branches.length) return;
+    const header = el.createDiv({ cls: "leaves-nav-study-header" });
+    header.createDiv({ cls: "leaves-nav-heading leaves-nav-study-title", text: "Study" });
+    const startBtn = header.createEl("button", {
+      cls: study.active ? "" : "mod-cta",
+      text: study.active ? "Stop" : "Start"
+    });
+    startBtn.addEventListener("click", () => void study.toggle());
+    if (study.active) {
+      const nav = el.createDiv({ cls: "leaves-nav-row leaves-nav-study-nav" });
+      this.iconButton(nav, "chevron-left", "Previous (\u2190)", () => void study.prev());
+      nav.createSpan({ cls: "leaves-nav-study-pos", text: `${study.index + 1} / ${study.queue.length}` });
+      this.iconButton(nav, "chevron-right", "Next (\u2192)", () => void study.next());
+      this.iconButton(nav, "shuffle", "Shuffle queue", () => study.reshuffle());
+    }
+    const selected = new Set(settings.studyBranches);
+    const count = branches.filter((b) => selected.has(b.path)).length;
+    const details = el.createEl("details", { cls: "leaves-nav-study-branches" });
+    details.open = this.studyListOpen;
+    details.addEventListener("toggle", () => this.studyListOpen = details.open);
+    const summary = details.createEl("summary");
+    summary.createSpan({ text: `Branches to study (${count} selected)` });
+    const tools = details.createDiv({ cls: "leaves-nav-row" });
+    const filter = tools.createEl("input", {
+      type: "search",
+      cls: "leaves-nav-filter",
+      attr: { placeholder: "Filter\u2026" }
+    });
+    filter.value = this.studyFilter;
+    filter.addEventListener("input", () => {
+      this.studyFilter = filter.value;
+      this.render();
+    });
+    const q = this.studyFilter.trim().toLowerCase();
+    const visible = branches.filter((b) => b.basename.toLowerCase().includes(q));
+    const link = (text, fn) => {
+      const a = tools.createEl("a", { cls: "leaves-nav-study-link", text });
+      a.addEventListener("click", fn);
+    };
+    link("All", () => void plugin.setStudyBranches([.../* @__PURE__ */ new Set([...settings.studyBranches, ...visible.map((b) => b.path)])]));
+    link("None", () => {
+      const hide = new Set(visible.map((b) => b.path));
+      void plugin.setStudyBranches(settings.studyBranches.filter((p) => !hide.has(p)));
+    });
+    const list = details.createDiv({ cls: "leaves-nav-study-list" });
+    for (const b of visible) {
+      const row = list.createEl("label", { cls: "leaves-nav-study-row" });
+      const cb = row.createEl("input", { type: "checkbox" });
+      cb.checked = selected.has(b.path);
+      cb.addEventListener("change", () => {
+        const next = new Set(plugin.settings.studyBranches);
+        if (cb.checked) next.add(b.path);
+        else next.delete(b.path);
+        void plugin.setStudyBranches([...next]);
+      });
+      row.createSpan({ cls: "leaves-nav-study-name", text: b.basename });
+      row.createSpan({ cls: "leaves-nav-study-count", text: String(plugin.index.getLeaves(b).length) });
+    }
+    if (study.active) {
+      const queue = el.createEl("details", { cls: "leaves-nav-study-queue" });
+      queue.createEl("summary", { text: "Queue" });
+      const ol = queue.createEl("ol");
+      study.queue.forEach((f, i) => {
+        const li = ol.createEl("li", { text: f.basename });
+        if (i === study.index) li.addClass("is-current");
+        li.addEventListener("click", () => void study.goTo(i));
+      });
+    }
+  }
   iconButton(parent, icon, label, onClick) {
     const btn = parent.createEl("button", { cls: "clickable-icon leaves-nav-icon-btn" });
-    (0, import_obsidian4.setIcon)(btn, icon);
+    (0, import_obsidian5.setIcon)(btn, icon);
     btn.setAttr("aria-label", label);
     btn.addEventListener("click", onClick);
   }
   textButton(parent, icon, label, onClick) {
     const btn = parent.createEl("button", { cls: "leaves-nav-btn" });
-    (0, import_obsidian4.setIcon)(btn.createSpan({ cls: "leaves-nav-btn-icon" }), icon);
+    (0, import_obsidian5.setIcon)(btn.createSpan({ cls: "leaves-nav-btn-icon" }), icon);
     btn.createSpan({ text: label });
     btn.addEventListener("click", onClick);
   }
@@ -456,18 +849,20 @@ function isNewTab(evt) {
 }
 
 // src/main.ts
-var LeavesNavigatorPlugin = class extends import_obsidian5.Plugin {
+var LeavesNavigatorPlugin = class extends import_obsidian6.Plugin {
   constructor() {
     super(...arguments);
     this.settings = DEFAULT_SETTINGS;
     this.history = [];
     this.lastFile = null;
     this.statusEl = null;
-    this.refreshSoon = (0, import_obsidian5.debounce)(() => this.refresh(), 300, true);
+    this.refreshSoon = (0, import_obsidian6.debounce)(() => this.refresh(), 300, true);
+    this.rebuildStudySoon = (0, import_obsidian6.debounce)(() => void this.study.rebuild(false), 500, true);
   }
   async onload() {
     await this.loadSettings();
     this.index = new BranchIndex(this.app, () => this.settings);
+    this.study = new StudySession(this);
     this.registerView(VIEW_TYPE_LEAVES_NAVIGATOR, (leaf) => new LeavesNavigatorView(leaf, this));
     this.addSettingTab(new LeavesNavigatorSettingTab(this.app, this));
     this.addRibbonIcon("shuffle", "Open random leaf in focused branch", () => void this.openRandomLeaf());
@@ -503,9 +898,46 @@ var LeavesNavigatorPlugin = class extends import_obsidian5.Plugin {
         else this.chooseBranch((b) => void this.openFile(b));
       }
     });
+    this.addCommand({
+      id: "toggle-study",
+      name: "Start/stop studying the selected branches",
+      callback: () => void this.study.toggle()
+    });
+    this.addCommand({ id: "study-next", name: "Study: next note", callback: () => void this.study.next() });
+    this.addCommand({ id: "study-prev", name: "Study: previous note", callback: () => void this.study.prev() });
+    this.addCommand({
+      id: "study-shuffle",
+      name: "Study: shuffle queue",
+      checkCallback: (checking) => {
+        if (!this.study.active) return false;
+        if (!checking) this.study.reshuffle();
+        return true;
+      }
+    });
+    this.addCommand({
+      id: "study-current-branch",
+      name: "Study the current note's branches only",
+      checkCallback: (checking) => {
+        const file = this.currentFile();
+        if (!file) return false;
+        const branches = this.index.isBranch(file) ? [file] : this.index.branchesOf(file);
+        if (!branches.length) return false;
+        if (!checking) void this.setStudyBranches(branches.map((b) => b.path), true);
+        return true;
+      }
+    });
+    const onKey = (evt) => this.study.onKeydown(evt);
+    this.registerDomEvent(document, "keydown", onKey, { capture: true });
+    this.registerEvent(
+      this.app.workspace.on(
+        "window-open",
+        (_w, win) => this.registerDomEvent(win.document, "keydown", onKey, { capture: true })
+      )
+    );
     const invalidate = () => {
       this.index.invalidate();
       this.refreshSoon();
+      this.rebuildStudySoon();
     };
     this.registerEvent(this.app.metadataCache.on("resolved", invalidate));
     this.registerEvent(this.app.vault.on("create", invalidate));
@@ -514,6 +946,7 @@ var LeavesNavigatorPlugin = class extends import_obsidian5.Plugin {
     this.registerEvent(
       this.app.workspace.on("file-open", (file) => {
         if (file) this.lastFile = file;
+        this.study.onFileOpen(file);
         this.refreshSoon();
       })
     );
@@ -521,6 +954,17 @@ var LeavesNavigatorPlugin = class extends import_obsidian5.Plugin {
       this.lastFile = this.app.workspace.getActiveFile();
       this.refresh();
     });
+  }
+  onunload() {
+    var _a;
+    (_a = this.study) == null ? void 0 : _a.destroy();
+  }
+  async setStudyBranches(paths, start = false) {
+    this.settings.studyBranches = paths;
+    await this.saveSettings();
+    if (this.study.active) await this.study.rebuild();
+    else if (start) await this.study.start();
+    this.refresh();
   }
   async loadSettings() {
     this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
@@ -534,7 +978,7 @@ var LeavesNavigatorPlugin = class extends import_obsidian5.Plugin {
   // ── State ────────────────────────────────────────────────────────────────
   getFocusedBranch() {
     const f = this.app.vault.getAbstractFileByPath(this.settings.focusedBranch);
-    return f instanceof import_obsidian5.TFile && this.index.isBranch(f) ? f : null;
+    return f instanceof import_obsidian6.TFile && this.index.isBranch(f) ? f : null;
   }
   async setFocusedBranchPath(path) {
     this.settings.focusedBranch = path;
@@ -544,7 +988,7 @@ var LeavesNavigatorPlugin = class extends import_obsidian5.Plugin {
   }
   /** The note the user is looking at, even when the panel has focus. */
   currentFile() {
-    const view = this.app.workspace.getActiveViewOfType(import_obsidian5.MarkdownView);
+    const view = this.app.workspace.getActiveViewOfType(import_obsidian6.MarkdownView);
     if (view == null ? void 0 : view.file) return view.file;
     if (this.lastFile && this.app.vault.getAbstractFileByPath(this.lastFile.path)) return this.lastFile;
     return null;
@@ -553,31 +997,31 @@ var LeavesNavigatorPlugin = class extends import_obsidian5.Plugin {
   chooseBranch(then) {
     const branches = this.index.getBranches();
     if (!branches.length) {
-      new import_obsidian5.Notice("Leaves navigator: no branch notes found. Check the plugin settings.");
+      new import_obsidian6.Notice("Leaves navigator: no branch notes found. Check the plugin settings.");
       return;
     }
     new BranchSuggestModal(this.app, branches, async (b) => {
       await this.setFocusedBranchPath(b.path);
-      new import_obsidian5.Notice(`Focused on ${b.basename}`);
+      new import_obsidian6.Notice(`Focused on ${b.basename}`);
       then == null ? void 0 : then(b);
     }).open();
   }
   focusCurrentBranch() {
     const file = this.currentFile();
     if (!file) {
-      new import_obsidian5.Notice("Leaves navigator: no note open.");
+      new import_obsidian6.Notice("Leaves navigator: no note open.");
       return;
     }
     if (this.index.isBranch(file)) {
-      void this.setFocusedBranchPath(file.path).then(() => new import_obsidian5.Notice(`Focused on ${file.basename}`));
+      void this.setFocusedBranchPath(file.path).then(() => new import_obsidian6.Notice(`Focused on ${file.basename}`));
       return;
     }
     const branches = this.index.branchesOf(file);
     if (!branches.length) {
-      new import_obsidian5.Notice(`Leaves navigator: ${file.basename} isn't a leaf of any branch.`);
+      new import_obsidian6.Notice(`Leaves navigator: ${file.basename} isn't a leaf of any branch.`);
     } else if (branches.length === 1) {
       void this.setFocusedBranchPath(branches[0].path).then(
-        () => new import_obsidian5.Notice(`Focused on ${branches[0].basename}`)
+        () => new import_obsidian6.Notice(`Focused on ${branches[0].basename}`)
       );
     } else {
       new BranchSuggestModal(
@@ -598,7 +1042,7 @@ var LeavesNavigatorPlugin = class extends import_obsidian5.Plugin {
     this.withBranch(async (branch) => {
       const pick = this.pickRandom(this.index.getLeaves(branch));
       if (!pick) {
-        new import_obsidian5.Notice(`Leaves navigator: no other leaves in ${branch.basename}.`);
+        new import_obsidian6.Notice(`Leaves navigator: no other leaves in ${branch.basename}.`);
         return;
       }
       await this.openFile(pick);
@@ -612,10 +1056,10 @@ var LeavesNavigatorPlugin = class extends import_obsidian5.Plugin {
       if (pick) {
         await this.openFile(pick);
       } else if (this.settings.relatedFallbackToRandom) {
-        new import_obsidian5.Notice(`No related ${branch.basename} leaves here. Opening a random one.`);
+        new import_obsidian6.Notice(`No related ${branch.basename} leaves here. Opening a random one.`);
         await this.openRandomLeaf();
       } else {
-        new import_obsidian5.Notice(`Leaves navigator: no related ${branch.basename} leaves here.`);
+        new import_obsidian6.Notice(`Leaves navigator: no related ${branch.basename} leaves here.`);
       }
     });
   }
@@ -623,19 +1067,19 @@ var LeavesNavigatorPlugin = class extends import_obsidian5.Plugin {
     this.withBranch((branch) => {
       const current = this.currentFile();
       if (!current) {
-        new import_obsidian5.Notice("Leaves navigator: no note open.");
+        new import_obsidian6.Notice("Leaves navigator: no note open.");
         return;
       }
       const related = this.index.related(current, branch);
       if (!related.length) {
-        new import_obsidian5.Notice(`Leaves navigator: no related ${branch.basename} leaves here.`);
+        new import_obsidian6.Notice(`Leaves navigator: no related ${branch.basename} leaves here.`);
         return;
       }
       new RelatedLeafModal(this.app, related, (r, newTab) => void this.openFile(r.file, newTab)).open();
     });
   }
-  async openFile(file, newTab = this.settings.openInNewTab) {
-    await this.app.workspace.getLeaf(newTab ? "tab" : false).openFile(file);
+  async openFile(file, newTab = this.settings.openInNewTab, mode) {
+    await this.app.workspace.getLeaf(newTab ? "tab" : false).openFile(file, mode ? { active: true, state: { mode } } : void 0);
     this.lastFile = file;
     this.history = [file.path, ...this.history.filter((p) => p !== file.path)].slice(0, 50);
   }
@@ -675,11 +1119,14 @@ var LeavesNavigatorPlugin = class extends import_obsidian5.Plugin {
     if (((_a = this.lastFile) == null ? void 0 : _a.path) === file.path) this.lastFile = null;
     this.index.invalidate();
     this.refreshSoon();
+    this.rebuildStudySoon();
   }
   async onRename(file, oldPath) {
     this.history = this.history.map((p) => p === oldPath ? file.path : p);
-    if (this.settings.focusedBranch === oldPath) {
-      this.settings.focusedBranch = file.path;
+    const studied = this.settings.studyBranches.indexOf(oldPath);
+    if (this.settings.focusedBranch === oldPath || studied >= 0) {
+      if (this.settings.focusedBranch === oldPath) this.settings.focusedBranch = file.path;
+      if (studied >= 0) this.settings.studyBranches[studied] = file.path;
       await this.saveSettings();
     }
     this.index.invalidate();

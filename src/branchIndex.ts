@@ -1,5 +1,8 @@
 import { App, TFile } from "obsidian";
 import { LeavesNavigatorSettings, parseFieldList, trimSlashes } from "./settings";
+import { flattenValues, getProperty, linkpathOf } from "./util";
+
+export { linkpathOf };
 
 export interface RelatedLeaf {
 	file: TFile;
@@ -14,6 +17,8 @@ export interface RelatedLeaf {
  *
  *   file.path.startsWith("<leavesRoot>/" + branch.name)
  *   or (file.path.startsWith("<leavesRoot>") and (projects or related) contains branch)
+ *
+ * plus a direct `branch` field (configurable) naming the leaf's branch(es).
  *
  * A leaf may belong to several branches. Built lazily in one pass over the
  * vault and thrown away whenever metadata changes.
@@ -124,7 +129,7 @@ export class BranchIndex {
 				for (const b of byName.get(rest.slice(0, slash).toLowerCase()) ?? []) link(file, b);
 			}
 
-			// Field rule: projects / related point at the branch.
+			// Field rule: branch / projects / related point at the branch.
 			for (const target of this.fieldTargets(file)) {
 				if (branchPaths.has(target.path)) {
 					const b = this.app.vault.getAbstractFileByPath(target.path);
@@ -144,22 +149,20 @@ export class BranchIndex {
 		if (folder && !file.path.startsWith(folder + "/")) return false;
 		const prop = s.branchProperty.trim();
 		if (!prop) return true;
-		const value = this.app.metadataCache.getFileCache(file)?.frontmatter?.[prop];
+		const value = getProperty(this.app.metadataCache.getFileCache(file)?.frontmatter, prop);
 		const wanted = s.branchValue.trim().toLowerCase();
-		const values: unknown[] = Array.isArray(value) ? value : [value];
-		return values.some((v) => typeof v === "string" && v.trim().toLowerCase() === wanted);
+		// Accept `Branch`, `[[Branch]]` and lists containing either.
+		return flattenValues(value).some((v) => linkpathOf(v).toLowerCase() === wanted);
 	}
 
-	/** Raw string values of the membership fields. */
+	/** Raw string values of the branch field and the membership fields. */
 	private fieldValues(file: TFile): string[] {
 		const fm = this.app.metadataCache.getFileCache(file)?.frontmatter;
 		if (!fm) return [];
+		const s = this.getSettings();
+		const fields = new Set([s.branchField.trim(), ...parseFieldList(s.membershipFields)].filter(Boolean));
 		const out: string[] = [];
-		for (const field of parseFieldList(this.getSettings().membershipFields)) {
-			const raw: unknown = fm[field];
-			const values: unknown[] = Array.isArray(raw) ? raw : [raw];
-			for (const v of values) if (typeof v === "string" && v.trim()) out.push(v);
-		}
+		for (const field of fields) out.push(...flattenValues(getProperty(fm, field)));
 		return out;
 	}
 
@@ -192,22 +195,4 @@ export class BranchIndex {
 		}
 		return out.sort((a, b) => a.basename.localeCompare(b.basename));
 	}
-}
-
-/** `[[Path/Note#h|Alias]]`, `[Alias](Path/Note.md)` or `Note` → `Path/Note`. */
-export function linkpathOf(value: string): string {
-	let s = value.trim();
-	const wiki = s.match(/^!?\[\[([^\]]+)\]\]$/);
-	const md = s.match(/^!?\[[^\]]*\]\(([^)]+)\)$/);
-	if (wiki) {
-		s = wiki[1];
-	} else if (md) {
-		try {
-			s = decodeURI(md[1]);
-		} catch {
-			s = md[1];
-		}
-	}
-	s = s.split("|")[0].split("#")[0].trim();
-	return s.replace(/\.md$/i, "");
 }

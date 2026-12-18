@@ -1,0 +1,139 @@
+import { test } from "node:test";
+import * as assert from "node:assert/strict";
+import { mockApp, TFile } from "obsidian";
+import { BranchIndex } from "../src/branchIndex";
+import { StudySession } from "../src/study";
+import { DEFAULT_SETTINGS, LeavesNavigatorSettings } from "../src/settings";
+
+const B = { "Obs type": "Branch" };
+// A vault laid out like Atlas/Branches + Atlas/Leaves, using all three ways a
+// leaf can join a branch: its folder, the `branch` field, and projects/related.
+const vault: Record<string, Record<string, unknown> | null> = {
+	"Atlas/Branches/Biology.md": B,
+	"Atlas/Branches/Chemistry.md": B,
+	"Atlas/Branches/Physics.md": { "Obs type": "[[Branch]]" },
+	"Atlas/Branches/Draft.md": { "Obs type": "Note" }, // not a branch
+	"Atlas/Leaves/Biology/Cell.md": null, // folder rule
+	"Atlas/Leaves/Biology/deep/Ribosome.md": null, // folder rule, any depth
+	"Atlas/Leaves/Lipids.md": { branch: ["[[Biology]]", "[[Chemistry]]"] }, // branch field, two branches
+	"Atlas/Leaves/Mito.md": { branch: [["Biology"]] }, // unquoted branch: [[Biology]]
+	"Atlas/Leaves/Bonds.md": { Branch: "Chemistry" }, // property case ignored, plain name
+	"Atlas/Leaves/Entropy.md": { related: "[[Atlas/Branches/Physics|Physics]]" }, // field rule
+	"Atlas/Leaves/Quarks.md": { projects: ["[[Physics]]"] },
+	"Atlas/Leaves/Loose.md": { tags: ["x"] },
+	"Inbox/Elsewhere.md": { branch: "[[Biology]]" }, // outside Atlas/Leaves
+};
+
+(globalThis as any).document = (globalThis as any).activeDocument = { querySelector: () => null };
+
+function setup(over: Partial<LeavesNavigatorSettings> = {}) {
+	const app = mockApp(vault) as any;
+	const settings: LeavesNavigatorSettings = {
+		...DEFAULT_SETTINGS,
+		studyShowBar: false,
+		...over,
+	};
+	const opened: { path: string; mode?: string }[] = [];
+	let current: TFile | null = null;
+	const plugin: any = {
+		app,
+		settings,
+		opened,
+		refresh() {},
+		activateView: async () => {},
+		saveSettings: async () => plugin.index.invalidate(),
+		getFocusedBranch: () => app.vault.getAbstractFileByPath(settings.focusedBranch),
+		currentFile: () => current,
+		openFile: async (f: TFile, _newTab: boolean, mode?: string) => {
+			current = f;
+			opened.push({ path: f.path, mode });
+		},
+	};
+	plugin.index = new BranchIndex(app, () => settings);
+	plugin.study = new StudySession(plugin);
+	const file = (p: string) => app.vault.getAbstractFileByPath(p) as TFile;
+	return { plugin, index: plugin.index as BranchIndex, study: plugin.study as StudySession, file, opened };
+}
+
+const names = (fs: TFile[]) => fs.map((f) => f.basename);
+
+test("branches: Atlas/Branches notes marked Obs type: Branch", () => {
+	const { index } = setup();
+	assert.deepEqual(names(index.getBranches()), ["Biology", "Chemistry", "Physics"]);
+});
+
+test("leaves: folder rule, branch field and projects/related all count", () => {
+	const { index, file } = setup();
+	const leaves = (b: string) => names(index.getLeaves(file(`Atlas/Branches/${b}.md`)));
+	assert.deepEqual(leaves("Biology"), ["Cell", "Lipids", "Mito", "Ribosome"]);
+	assert.deepEqual(leaves("Chemistry"), ["Bonds", "Lipids"]);
+	assert.deepEqual(leaves("Physics"), ["Entropy", "Quarks"]);
+	assert.deepEqual(names(index.branchesOf(file("Atlas/Leaves/Lipids.md"))), ["Biology", "Chemistry"]);
+	assert.deepEqual(index.branchesOf(file("Inbox/Elsewhere.md")), []);
+	assert.deepEqual(index.branchesOf(file("Atlas/Leaves/Loose.md")), []);
+});
+
+test("branch field can be switched off", () => {
+	const { index, file } = setup({ branchField: "" });
+	assert.deepEqual(names(index.getLeaves(file("Atlas/Branches/Chemistry.md"))), []);
+	assert.deepEqual(names(index.getLeaves(file("Atlas/Branches/Biology.md"))), ["Cell", "Ribosome"]);
+});
+
+test("study: flips through only the selected branches, in reading view", async () => {
+	const { study, opened } = setup({
+		studyBranches: ["Atlas/Branches/Chemistry.md", "Atlas/Branches/Physics.md"],
+	});
+	await study.start();
+	assert.deepEqual(names(study.queue), ["Bonds", "Entropy", "Lipids", "Quarks"]);
+	assert.deepEqual(opened.at(-1), { path: "Atlas/Leaves/Bonds.md", mode: "preview" });
+	await study.next();
+	await study.next();
+	assert.equal(opened.at(-1)?.path, "Atlas/Leaves/Lipids.md");
+	await study.prev();
+	assert.equal(study.current?.basename, "Entropy");
+	await study.prev();
+	await study.prev(); // wraps around
+	assert.equal(study.current?.basename, "Quarks");
+});
+
+test("study: falls back to the focused branch when nothing is ticked", async () => {
+	const { study, plugin } = setup({ focusedBranch: "Atlas/Branches/Physics.md", studyBranches: [] });
+	await study.start();
+	assert.deepEqual(plugin.settings.studyBranches, ["Atlas/Branches/Physics.md"]);
+	assert.deepEqual(names(study.queue), ["Entropy", "Quarks"]);
+});
+
+test("study: arrow keys flip notes, but not while typing or with modifiers", async () => {
+	const { study } = setup({ studyBranches: ["Atlas/Branches/Biology.md"] });
+	await study.start();
+	const tick = () => new Promise((r) => setTimeout(r));
+	const key = async (k: string, extra: Record<string, unknown> = {}) => {
+		study.onKeydown({ key: k, target: null, preventDefault() {}, stopPropagation() {}, ...extra } as any);
+		await tick();
+	};
+	await key("ArrowRight");
+	assert.equal(study.current?.basename, "Lipids");
+	await key("ArrowLeft");
+	assert.equal(study.current?.basename, "Cell");
+	await key("ArrowRight", { shiftKey: true });
+	assert.equal(study.current?.basename, "Cell");
+	await key("ArrowRight", { target: { closest: () => ({}), isContentEditable: true } }); // editor
+	assert.equal(study.current?.basename, "Cell");
+	await key("ArrowRight", { target: { closest: () => null, isContentEditable: false, ownerDocument: { querySelector: () => null } } });
+	assert.equal(study.current?.basename, "Lipids");
+});
+
+test("study: branch order with branch notes, and selection changes keep your place", async () => {
+	const { study, plugin } = setup({
+		studyBranches: ["Atlas/Branches/Chemistry.md", "Atlas/Branches/Biology.md"],
+		studyOrder: "branch",
+		studyIncludeBranchNote: true,
+	});
+	await study.start();
+	assert.deepEqual(names(study.queue), ["Biology", "Cell", "Lipids", "Mito", "Ribosome", "Chemistry", "Bonds"]);
+	await study.goTo(6); // Bonds
+	plugin.settings.studyBranches = ["Atlas/Branches/Chemistry.md"];
+	await study.rebuild();
+	assert.deepEqual(names(study.queue), ["Chemistry", "Bonds", "Lipids"]);
+	assert.equal(study.current?.basename, "Bonds");
+});

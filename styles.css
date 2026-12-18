@@ -94,3 +94,170 @@
 .leaves-nav-link {
 	cursor: pointer;
 }
+
+/* ── Study mode: panel ───────────────────────────────────────────────── */
+
+.leaves-nav-group {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-3);
+}
+
+.leaves-nav-study {
+	border-top: 1px solid var(--background-modifier-border);
+	padding-top: var(--size-4-3);
+	gap: var(--size-4-2);
+}
+
+.leaves-nav-study-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+}
+
+.leaves-nav-study-title {
+	margin: 0;
+	font-weight: var(--font-semibold);
+	color: var(--text-normal);
+}
+
+.leaves-nav-study-nav {
+	justify-content: center;
+}
+
+.leaves-nav-study-pos {
+	min-width: 5em;
+	text-align: center;
+	font-variant-numeric: tabular-nums;
+}
+
+.leaves-nav-study-branches summary,
+.leaves-nav-study-queue summary {
+	cursor: pointer;
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+	margin-bottom: var(--size-4-1);
+}
+
+.leaves-nav-filter {
+	flex: 1;
+	min-width: 0;
+}
+
+.leaves-nav-study-link {
+	font-size: var(--font-ui-smaller);
+	cursor: pointer;
+}
+
+.leaves-nav-study-list {
+	max-height: 40vh;
+	overflow-y: auto;
+	margin-top: var(--size-4-1);
+}
+
+.leaves-nav-study-row {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	padding: var(--size-2-1) var(--size-2-2);
+	border-radius: var(--radius-s);
+	cursor: pointer;
+}
+
+.leaves-nav-study-row:hover {
+	background: var(--background-modifier-hover);
+}
+
+.leaves-nav-study-name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.leaves-nav-study-count {
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+	font-variant-numeric: tabular-nums;
+}
+
+.leaves-nav-study-queue ol {
+	margin: 0;
+	padding-left: 2em;
+	max-height: 30vh;
+	overflow-y: auto;
+	font-size: var(--font-ui-small);
+}
+
+.leaves-nav-study-queue li {
+	cursor: pointer;
+}
+
+.leaves-nav-study-queue li:hover {
+	text-decoration: underline;
+}
+
+.leaves-nav-study-queue li.is-current {
+	color: var(--text-accent);
+	font-weight: var(--font-semibold);
+}
+
+/* ── Study mode: floating bar ────────────────────────────────────────── */
+
+.leaves-nav-bar {
+	position: fixed;
+	left: 50%;
+	bottom: calc(var(--size-4-12, 48px) + env(safe-area-inset-bottom, 0px));
+	transform: translateX(-50%);
+	z-index: var(--layer-status-bar);
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-1);
+	padding: var(--size-4-1) var(--size-4-2);
+	max-width: min(92vw, 560px);
+	background: var(--background-secondary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-l);
+	box-shadow: var(--shadow-l);
+}
+
+.leaves-nav-bar-btn.is-big {
+	width: 44px;
+	height: 44px;
+	color: var(--text-normal);
+}
+
+.leaves-nav-bar-btn.is-big svg {
+	width: 28px;
+	height: 28px;
+}
+
+.leaves-nav-bar-info {
+	flex: 1;
+	min-width: 0;
+	text-align: center;
+	line-height: 1.25;
+	padding: 0 var(--size-4-1);
+}
+
+.leaves-nav-bar-pos {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+}
+
+.leaves-nav-bar-title {
+	font-weight: var(--font-semibold);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.leaves-nav-bar-branch {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-accent);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}

@@ -3,11 +3,13 @@ import { BranchIndex } from "./branchIndex";
 import { BranchSuggestModal, RelatedLeafModal } from "./modals";
 import { DEFAULT_SETTINGS, LeavesNavigatorSettings } from "./settings";
 import { LeavesNavigatorSettingTab } from "./settingsTab";
+import { StudySession } from "./study";
 import { LeavesNavigatorView, VIEW_TYPE_LEAVES_NAVIGATOR } from "./view";
 
 export default class LeavesNavigatorPlugin extends Plugin {
 	settings: LeavesNavigatorSettings = DEFAULT_SETTINGS;
 	index!: BranchIndex;
+	study!: StudySession;
 	private history: string[] = [];
 	private lastFile: TFile | null = null;
 	private statusEl: HTMLElement | null = null;
@@ -17,6 +19,7 @@ export default class LeavesNavigatorPlugin extends Plugin {
 	async onload(): Promise<void> {
 		await this.loadSettings();
 		this.index = new BranchIndex(this.app, () => this.settings);
+		this.study = new StudySession(this);
 
 		this.registerView(VIEW_TYPE_LEAVES_NAVIGATOR, (leaf) => new LeavesNavigatorView(leaf, this));
 		this.addSettingTab(new LeavesNavigatorSettingTab(this.app, this));
@@ -57,9 +60,50 @@ export default class LeavesNavigatorPlugin extends Plugin {
 			},
 		});
 
+		// ── Study mode ──
+		this.addCommand({
+			id: "toggle-study",
+			name: "Start/stop studying the selected branches",
+			callback: () => void this.study.toggle(),
+		});
+		this.addCommand({ id: "study-next", name: "Study: next note", callback: () => void this.study.next() });
+		this.addCommand({ id: "study-prev", name: "Study: previous note", callback: () => void this.study.prev() });
+		this.addCommand({
+			id: "study-shuffle",
+			name: "Study: shuffle queue",
+			checkCallback: (checking) => {
+				if (!this.study.active) return false;
+				if (!checking) this.study.reshuffle();
+				return true;
+			},
+		});
+		this.addCommand({
+			id: "study-current-branch",
+			name: "Study the current note's branches only",
+			checkCallback: (checking) => {
+				const file = this.currentFile();
+				if (!file) return false;
+				const branches = this.index.isBranch(file) ? [file] : this.index.branchesOf(file);
+				if (!branches.length) return false;
+				if (!checking) void this.setStudyBranches(branches.map((b) => b.path), true);
+				return true;
+			},
+		});
+
+		// ←/→ while studying. Capture phase so we act before Obsidian's own handlers;
+		// typing in the editor or an input is left alone. Pop-out windows too.
+		const onKey = (evt: KeyboardEvent) => this.study.onKeydown(evt);
+		this.registerDomEvent(document, "keydown", onKey, { capture: true });
+		this.registerEvent(
+			this.app.workspace.on("window-open", (_w, win) =>
+				this.registerDomEvent(win.document, "keydown", onKey, { capture: true }),
+			),
+		);
+
 		const invalidate = () => {
 			this.index.invalidate();
 			this.refreshSoon();
+			this.rebuildStudySoon();
 		};
 		this.registerEvent(this.app.metadataCache.on("resolved", invalidate));
 		this.registerEvent(this.app.vault.on("create", invalidate));
@@ -68,6 +112,7 @@ export default class LeavesNavigatorPlugin extends Plugin {
 		this.registerEvent(
 			this.app.workspace.on("file-open", (file) => {
 				if (file) this.lastFile = file;
+				this.study.onFileOpen(file);
 				this.refreshSoon();
 			}),
 		);
@@ -76,6 +121,20 @@ export default class LeavesNavigatorPlugin extends Plugin {
 			this.lastFile = this.app.workspace.getActiveFile();
 			this.refresh();
 		});
+	}
+
+	onunload(): void {
+		this.study?.destroy();
+	}
+
+	private rebuildStudySoon = debounce(() => void this.study.rebuild(false), 500, true);
+
+	async setStudyBranches(paths: string[], start = false): Promise<void> {
+		this.settings.studyBranches = paths;
+		await this.saveSettings();
+		if (this.study.active) await this.study.rebuild();
+		else if (start) await this.study.start();
+		this.refresh();
 	}
 
 	async loadSettings(): Promise<void> {
@@ -203,8 +262,10 @@ export default class LeavesNavigatorPlugin extends Plugin {
 		});
 	}
 
-	async openFile(file: TFile, newTab = this.settings.openInNewTab): Promise<void> {
-		await this.app.workspace.getLeaf(newTab ? "tab" : false).openFile(file);
+	async openFile(file: TFile, newTab = this.settings.openInNewTab, mode?: "preview" | "source"): Promise<void> {
+		await this.app.workspace
+			.getLeaf(newTab ? "tab" : false)
+			.openFile(file, mode ? { active: true, state: { mode } } : undefined);
 		this.lastFile = file;
 		this.history = [file.path, ...this.history.filter((p) => p !== file.path)].slice(0, 50);
 	}
@@ -246,12 +307,15 @@ export default class LeavesNavigatorPlugin extends Plugin {
 		if (this.lastFile?.path === file.path) this.lastFile = null;
 		this.index.invalidate();
 		this.refreshSoon();
+		this.rebuildStudySoon();
 	}
 
 	private async onRename(file: TAbstractFile, oldPath: string): Promise<void> {
 		this.history = this.history.map((p) => (p === oldPath ? file.path : p));
-		if (this.settings.focusedBranch === oldPath) {
-			this.settings.focusedBranch = file.path;
+		const studied = this.settings.studyBranches.indexOf(oldPath);
+		if (this.settings.focusedBranch === oldPath || studied >= 0) {
+			if (this.settings.focusedBranch === oldPath) this.settings.focusedBranch = file.path;
+			if (studied >= 0) this.settings.studyBranches[studied] = file.path;
 			await this.saveSettings();
 		}
 		this.index.invalidate();
