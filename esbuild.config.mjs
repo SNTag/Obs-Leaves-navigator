@@ -8,7 +8,23 @@ If you want to view the source, please visit the GitHub repository of this plugi
 */
 `;
 
-const prod = process.argv[2] === "production";
+const mode = process.argv[2];
+const prod = mode === "production";
+
+if (mode === "test") {
+	// Bundle the tests for Node, with a small stand-in for the `obsidian` module.
+	await esbuild.build({
+		entryPoints: ["test/util.test.ts", "test/integration.test.ts"],
+		bundle: true,
+		platform: "node",
+		format: "esm",
+		alias: { obsidian: "./test/obsidian-mock.ts" },
+		outdir: "test-dist",
+		outExtension: { ".js": ".mjs" },
+		logLevel: "warning",
+	});
+	process.exit(0);
+}
 
 const context = await esbuild.context({
 	banner: {

@@ -6,6 +6,7 @@ An Obsidian plugin for moving around a **branch** (a hub note such as `Atlas/Bra
 - **Random leaf.** Opens a random note from the focused branch.
 - **Random related leaf.** Opens a random leaf *of the same branch* that the current note is linked to, through any body link, embed, or frontmatter link (`related`, `projects`, …). Backlinks count too, unless you turn them off.
 - **Choose related leaf.** The same set of leaves, in a fuzzy picker.
+- **Study mode.** Tick one or more branches, then flip through their leaves in order with an on-screen **◀ 3 / 27 ▶** bar, the **← / →** keys, or hotkeys. Useful for review.
 
 A leaf can belong to several branches. The panel shows the current note's other branches as "Also in: …" chips. Click one to switch focus.
 
@@ -29,9 +30,10 @@ You can change both the folder and the property in settings. Leave either one em
 Each branch has a matching folder under `Atlas/Leaves/`, named after the branch note. With the default settings, a note is a leaf of `Accounting` if either of these holds:
 
 1. **Folder rule:** it is inside `Atlas/Leaves/Accounting/`, at any depth.
-2. **Field rule:** it is anywhere under `Atlas/Leaves/` (for example in another branch's folder) and its `projects` or `related` frontmatter points to the `Accounting` branch note. A link (`"[[Atlas/Branches/Accounting|Accounting]]"`) or the plain name (`Accounting`) both work.
+2. **Branch field:** it is anywhere under `Atlas/Leaves/` and its `branch` property names the branch: `branch: "[[Accounting]]"`, `branch: Accounting`, or a list for a leaf in several branches.
+3. **Field rule:** it is anywhere under `Atlas/Leaves/` (for example in another branch's folder) and its `projects` or `related` frontmatter points to the `Accounting` branch note. A link (`"[[Atlas/Branches/Accounting|Accounting]]"`) or the plain name (`Accounting`) both work.
 
-This is the same logic as the branch base:
+Rules 1 and 3 are the same logic as the branch base; rule 2 adds the `branch` property:
 
 ```yaml
 filters:
@@ -48,6 +50,8 @@ filters:
 The plugin is slightly stricter about the folder rule. It matches the folder `Atlas/Leaves/Accounting/` exactly, so `Atlas/Leaves/Accounting Extras/` is not counted as part of `Accounting`.
 
 A note that satisfies these rules for several branches is a leaf of each of them.
+
+Every property can be written in any of the usual styles: quoted or unquoted links (`[[Accounting]]` without quotes reaches the plugin as a nested list, and that's handled), aliases and paths (`"[[Atlas/Branches/Accounting|Acc]]"`), plain names, or lists. Property names are not case-sensitive.
 
 ### Related leaves
 
@@ -70,6 +74,18 @@ Run **Open panel**, or click the branch ribbon icon. The panel opens in the righ
 - the related leaves of the note you're on. Click one to open it; Ctrl/Cmd-click or middle-click opens it in a new tab.
 - "Also in: …" chips for the current note's other branches
 
+### Study mode
+
+1. In the panel's **Study** section, tick the branches you want to review. Each row shows how many leaves it has; use the filter box and **All** / **None** for long lists. If nothing is ticked, the focused branch is used.
+2. Click **Start** (or run **Start/stop studying the selected branches**).
+3. Move through the queue with any of:
+   - the floating **◀ n / N ▶** bar at the bottom of the window, which also shows the note's branch and has shuffle and stop buttons (large buttons, so it works on mobile);
+   - the **← / →** keys;
+   - **Study: next note** / **Study: previous note**, which you can bind to any hotkey;
+   - the panel's ◀ ▶ buttons, or clicking a note in its **Queue** list.
+
+Notes open in reading view by default. ←/→ are ignored while you are typing in the editor or a text box, so reading view lets them always flip notes. Ticking or unticking a branch while studying updates the queue and keeps your place, and opening a queued note any other way moves the position to it. **Study the current note's branches only** narrows the queue to the branches of the note you're on and starts studying.
+
 ### Commands
 
 | Command | What it does |
@@ -81,6 +97,10 @@ Run **Open panel**, or click the branch ribbon icon. The panel opens in the righ
 | Open random related leaf | Random leaf linked to or from the current note, within the focused branch |
 | Choose related leaf | Pick from those related leaves |
 | Open focused branch note | Jump back to the hub note |
+| Start/stop studying the selected branches | Toggle study mode |
+| Study: next note / Study: previous note | Move through the study queue (starts studying if it's off) |
+| Study: shuffle queue | Shuffle the remaining queue |
+| Study the current note's branches only | Select the current note's branches and start studying |
 
 Assign hotkeys in **Settings → Hotkeys** (search "Leaves Navigator"). The plugin sets no default hotkeys, following Obsidian's plugin guidelines.
 
@@ -100,11 +120,18 @@ Commands that need a branch open the branch picker first when none is focused.
 | Branch property | `Obs type` | Frontmatter property that marks a branch. Empty means no property check. |
 | Branch property value | `Branch` | Value the property must have (not case-sensitive). |
 | Leaves folder | `Atlas/Leaves` | Root of the leaves. `<folder>/<Branch>/` holds a branch's own leaves. |
+| Branch field | `branch` | Property on a leaf naming its branch(es). Empty means not used. |
 | Membership fields | `projects, related` | Frontmatter fields that attach a leaf to other branches. |
 | Count backlinks as related | on | Leaves linking *to* the current note count as related. |
 | Fall back to a random leaf | on | "Random related" opens a random leaf when nothing is related. |
 | Open in new tab | off | Open leaves in a new tab instead of the current one. |
 | Avoid recent leaves | 10 | How many recently opened leaves random picks skip. |
+| Study: order | Title | Title, branch then title, recently modified, recently created, or shuffle. |
+| Study: wrap around | on | After the last note, go back to the first. |
+| Study: open in reading view | on | So ←/→ always flip notes. |
+| Study: arrow keys | on | ←/→ go to the previous/next note while studying. |
+| Study: floating buttons | on | Show the ◀ ▶ bar while studying. |
+| Study: include branch notes | off | Put each selected branch note before its leaves. |
 
 ## Install
 
@@ -128,15 +155,18 @@ Add this repository in [BRAT](https://github.com/TfTHacker/obsidian42-brat).
 npm install
 npm run build   # type-check + production bundle → main.js
 npm run dev     # watch mode, rebuilds main.js on change
+npm test        # unit tests + integration tests against a mock vault
 ```
 
-Source lives in `src/`:
+Source lives in `src/`, tests in `test/`:
 
 | File | Role |
 | --- | --- |
 | `main.ts` | Plugin entry: commands, ribbon, status bar, random picking, opening files |
 | `branchIndex.ts` | Finds branches, works out which leaves belong to them, and finds related leaves |
 | `view.ts` | Sidebar panel |
+| `study.ts` | Study mode: queue, floating bar, arrow keys |
+| `util.ts` | Frontmatter and link parsing helpers |
 | `modals.ts` | Branch and related-leaf pickers |
 | `settings.ts`, `settingsTab.ts` | Settings and their UI |
 

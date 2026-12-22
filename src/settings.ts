@@ -1,3 +1,5 @@
+export type StudyOrder = "title" | "branch" | "modified" | "created" | "shuffle";
+
 export interface LeavesNavigatorSettings {
 	/** Folder that holds all leaves (the base's `Atlas/Leaves`). Empty = whole vault. */
 	leavesRoot: string;
@@ -7,6 +9,8 @@ export interface LeavesNavigatorSettings {
 	branchProperty: string;
 	/** Value `branchProperty` must have (case-insensitive). */
 	branchValue: string;
+	/** Frontmatter property on a leaf naming its branch(es) directly. Empty = not used. */
+	branchField: string;
 	/** Comma-separated frontmatter fields whose links attach a leaf to a branch. */
 	membershipFields: string;
 	/** Count notes that link *to* the current note as related, not just ones it links to. */
@@ -18,6 +22,18 @@ export interface LeavesNavigatorSettings {
 	recentHistorySize: number;
 	/** Path of the focused branch note. */
 	focusedBranch: string;
+
+	// ── Study mode ───────────────────────────────────────────────────────────
+	/** Paths of the branch notes selected for study. */
+	studyBranches: string[];
+	studyOrder: StudyOrder;
+	studyWrap: boolean;
+	/** Open study notes in reading view so ←/→ are never taken by the editor. */
+	studyReadingView: boolean;
+	studyArrowKeys: boolean;
+	studyShowBar: boolean;
+	/** Put each selected branch note before its leaves. */
+	studyIncludeBranchNote: boolean;
 }
 
 export const DEFAULT_SETTINGS: LeavesNavigatorSettings = {
@@ -25,12 +41,21 @@ export const DEFAULT_SETTINGS: LeavesNavigatorSettings = {
 	branchFolder: "Atlas/Branches",
 	branchProperty: "Obs type",
 	branchValue: "Branch",
+	branchField: "branch",
 	membershipFields: "projects, related",
 	includeBacklinks: true,
 	relatedFallbackToRandom: true,
 	openInNewTab: false,
 	recentHistorySize: 10,
 	focusedBranch: "",
+
+	studyBranches: [],
+	studyOrder: "title",
+	studyWrap: true,
+	studyReadingView: true,
+	studyArrowKeys: true,
+	studyShowBar: true,
+	studyIncludeBranchNote: false,
 };
 
 export function trimSlashes(path: string): string {
