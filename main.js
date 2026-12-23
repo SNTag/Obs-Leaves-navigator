@@ -1191,6 +1191,15 @@ var LeavesNavigatorPlugin = class extends import_obsidian7.Plugin {
     this.addCommand({ id: "study-next", name: "Study: next note", callback: () => void this.study.next() });
     this.addCommand({ id: "study-prev", name: "Study: previous note", callback: () => void this.study.prev() });
     this.addCommand({
+      id: "study-exit",
+      name: "Study: exit",
+      checkCallback: (checking) => {
+        if (!this.study.active) return false;
+        if (!checking) this.study.stop();
+        return true;
+      }
+    });
+    this.addCommand({
       id: "study-toggle-edit",
       name: "Study: edit note / back to review",
       checkCallback: (checking) => {

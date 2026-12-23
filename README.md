@@ -123,6 +123,7 @@ Notes open in reading view by default. ←/→ are ignored while you are typing 
 | Flip through notes linked to the current note | Review the whole stack one note after another |
 | Start/stop studying the selected branches | Toggle study mode |
 | Study: next note / Study: previous note | Move through the study queue (starts studying if it's off) |
+| Study: exit | Stop studying or flipping through linked notes; the open note stays open |
 | Study: edit note / back to review | Same as pressing Esc twice while studying |
 | Study: shuffle queue | Shuffle the remaining queue |
 | Study the current note's branches only | Select the current note's branches and start studying |
