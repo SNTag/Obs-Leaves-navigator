@@ -1,6 +1,7 @@
 import { MarkdownView, Notice, Plugin, TAbstractFile, TFile, debounce } from "obsidian";
 import { BranchIndex } from "./branchIndex";
-import { BranchSuggestModal, RelatedLeafModal } from "./modals";
+import { LinkedNotesView, VIEW_TYPE_LINKED_NOTES } from "./linkedView";
+import { BranchSuggestModal, LinkedNoteModal, RelatedLeafModal } from "./modals";
 import { DEFAULT_SETTINGS, LeavesNavigatorSettings } from "./settings";
 import { LeavesNavigatorSettingTab } from "./settingsTab";
 import { StudySession } from "./study";
@@ -22,10 +23,12 @@ export default class LeavesNavigatorPlugin extends Plugin {
 		this.study = new StudySession(this);
 
 		this.registerView(VIEW_TYPE_LEAVES_NAVIGATOR, (leaf) => new LeavesNavigatorView(leaf, this));
+		this.registerView(VIEW_TYPE_LINKED_NOTES, (leaf) => new LinkedNotesView(leaf, this));
 		this.addSettingTab(new LeavesNavigatorSettingTab(this.app, this));
 
 		this.addRibbonIcon("shuffle", "Open random leaf in focused branch", () => void this.openRandomLeaf());
 		this.addRibbonIcon("git-branch", "Open leaves navigator", () => void this.activateView());
+		this.addRibbonIcon("layers", "Open linked notes", () => void this.activateView(VIEW_TYPE_LINKED_NOTES));
 
 		this.statusEl = this.addStatusBarItem();
 		this.statusEl.addClass("mod-clickable", "leaves-nav-status");
@@ -60,6 +63,33 @@ export default class LeavesNavigatorPlugin extends Plugin {
 			},
 		});
 
+		// ── Linked notes ──
+		this.addCommand({
+			id: "open-linked-panel",
+			name: "Open linked notes panel",
+			callback: () => void this.activateView(VIEW_TYPE_LINKED_NOTES),
+		});
+		this.addCommand({
+			id: "search-linked-notes",
+			name: "Search notes linked to the current note",
+			checkCallback: (checking) => {
+				const file = this.currentFile();
+				if (!file) return false;
+				if (!checking) this.searchLinkedNotes(file);
+				return true;
+			},
+		});
+		this.addCommand({
+			id: "study-linked-notes",
+			name: "Flip through notes linked to the current note",
+			checkCallback: (checking) => {
+				const file = this.currentFile();
+				if (!file) return false;
+				if (!checking) void this.study.startLinked(file);
+				return true;
+			},
+		});
+
 		// ── Study mode ──
 		this.addCommand({
 			id: "toggle-study",
@@ -68,6 +98,33 @@ export default class LeavesNavigatorPlugin extends Plugin {
 		});
 		this.addCommand({ id: "study-next", name: "Study: next note", callback: () => void this.study.next() });
 		this.addCommand({ id: "study-prev", name: "Study: previous note", callback: () => void this.study.prev() });
+		this.addCommand({
+			id: "study-exit",
+			name: "Study: exit",
+			checkCallback: (checking) => {
+				if (!this.study.active) return false;
+				if (!checking) void this.study.exit();
+				return true;
+			},
+		});
+		this.addCommand({
+			id: "study-exit-here",
+			name: "Study: exit and stay on this note",
+			checkCallback: (checking) => {
+				if (!this.study.active) return false;
+				if (!checking) this.study.stop();
+				return true;
+			},
+		});
+		this.addCommand({
+			id: "study-toggle-edit",
+			name: "Study: edit note / back to review",
+			checkCallback: (checking) => {
+				if (!this.study.active) return false;
+				if (!checking) void this.study.toggleEdit();
+				return true;
+			},
+		});
 		this.addCommand({
 			id: "study-shuffle",
 			name: "Study: shuffle queue",
@@ -132,6 +189,7 @@ export default class LeavesNavigatorPlugin extends Plugin {
 	async setStudyBranches(paths: string[], start = false): Promise<void> {
 		this.settings.studyBranches = paths;
 		await this.saveSettings();
+		if (start) this.study.hub = null;
 		if (this.study.active) await this.study.rebuild();
 		else if (start) await this.study.start();
 		this.refresh();
@@ -168,6 +226,27 @@ export default class LeavesNavigatorPlugin extends Plugin {
 		if (view?.file) return view.file;
 		if (this.lastFile && this.app.vault.getAbstractFileByPath(this.lastFile.path)) return this.lastFile;
 		return null;
+	}
+
+	/** The note view in front; if the sidebar has focus, the one showing `file`. */
+	noteView(file: TFile | null): MarkdownView | null {
+		const active = this.app.workspace.getActiveViewOfType(MarkdownView);
+		if (active) return active;
+		for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+			if (leaf.view instanceof MarkdownView && file && leaf.view.file?.path === file.path) return leaf.view;
+		}
+		return null;
+	}
+
+	/** Switch a note between reading and editing, keeping the scroll position. */
+	async setNoteMode(view: MarkdownView, mode: "preview" | "source"): Promise<void> {
+		const scroll = view.currentMode.getScroll();
+		const state = view.leaf.getViewState();
+		await view.leaf.setViewState({ ...state, active: true, state: { ...state.state, mode } });
+		this.app.workspace.setActiveLeaf(view.leaf, { focus: true });
+		view.currentMode.applyScroll(scroll);
+		if (mode === "source") view.editor.focus();
+		else view.editor.blur(); // so ←/→ flip notes again
 	}
 
 	// ── Actions ──────────────────────────────────────────────────────────────
@@ -230,36 +309,49 @@ export default class LeavesNavigatorPlugin extends Plugin {
 		});
 	}
 
+	// The related commands never ask for a branch: a focused one narrows the
+	// results, otherwise they cover every note linked to or from this one.
+
 	async openRandomRelatedLeaf(): Promise<void> {
-		this.withBranch(async (branch) => {
-			const current = this.currentFile();
-			const related = current ? this.index.related(current, branch) : [];
-			const pick = this.pickRandom(related.map((r) => r.file));
-			if (pick) {
-				await this.openFile(pick);
-			} else if (this.settings.relatedFallbackToRandom) {
-				new Notice(`No related ${branch.basename} leaves here. Opening a random one.`);
-				await this.openRandomLeaf();
-			} else {
-				new Notice(`Leaves navigator: no related ${branch.basename} leaves here.`);
-			}
-		});
+		const current = this.currentFile();
+		if (!current) {
+			new Notice("Leaves navigator: no note open.");
+			return;
+		}
+		const branch = this.getFocusedBranch();
+		const pick = this.pickRandom(this.index.related(current, branch).map((r) => r.file));
+		if (pick) {
+			await this.openFile(pick);
+		} else if (branch && this.settings.relatedFallbackToRandom) {
+			new Notice(`No related ${branch.basename} leaves here. Opening a random one.`);
+			await this.openRandomLeaf();
+		} else {
+			new Notice(noneRelated(branch));
+		}
 	}
 
 	async chooseRelatedLeaf(): Promise<void> {
-		this.withBranch((branch) => {
-			const current = this.currentFile();
-			if (!current) {
-				new Notice("Leaves navigator: no note open.");
-				return;
-			}
-			const related = this.index.related(current, branch);
-			if (!related.length) {
-				new Notice(`Leaves navigator: no related ${branch.basename} leaves here.`);
-				return;
-			}
-			new RelatedLeafModal(this.app, related, (r, newTab) => void this.openFile(r.file, newTab)).open();
-		});
+		const current = this.currentFile();
+		if (!current) {
+			new Notice("Leaves navigator: no note open.");
+			return;
+		}
+		const branch = this.getFocusedBranch();
+		const related = this.index.related(current, branch);
+		if (!related.length) {
+			new Notice(noneRelated(branch));
+			return;
+		}
+		new RelatedLeafModal(this.app, related, (r, newTab) => void this.openFile(r.file, newTab)).open();
+	}
+
+	private searchLinkedNotes(hub: TFile): void {
+		const files = this.index.linkedTo(hub);
+		if (!files.length) {
+			new Notice(`Leaves navigator: no notes link to ${hub.basename}.`);
+			return;
+		}
+		new LinkedNoteModal(this.app, files, hub, (f, newTab) => void this.openFile(f, newTab)).open();
 	}
 
 	async openFile(file: TFile, newTab = this.settings.openInNewTab, mode?: "preview" | "source"): Promise<void> {
@@ -283,13 +375,13 @@ export default class LeavesNavigatorPlugin extends Plugin {
 
 	// ── UI plumbing ──────────────────────────────────────────────────────────
 
-	async activateView(): Promise<void> {
+	async activateView(type = VIEW_TYPE_LEAVES_NAVIGATOR): Promise<void> {
 		const { workspace } = this.app;
-		let leaf = workspace.getLeavesOfType(VIEW_TYPE_LEAVES_NAVIGATOR)[0];
+		let leaf = workspace.getLeavesOfType(type)[0];
 		if (!leaf) {
 			const right = workspace.getRightLeaf(false);
 			if (!right) return;
-			await right.setViewState({ type: VIEW_TYPE_LEAVES_NAVIGATOR, active: true });
+			await right.setViewState({ type, active: true });
 			leaf = right;
 		}
 		workspace.revealLeaf(leaf);
@@ -300,6 +392,9 @@ export default class LeavesNavigatorPlugin extends Plugin {
 		this.statusEl?.setText(branch ? `🌿 ${branch.basename}` : "🌿 No branch");
 		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_LEAVES_NAVIGATOR)) {
 			if (leaf.view instanceof LeavesNavigatorView) leaf.view.render();
+		}
+		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_LINKED_NOTES)) {
+			if (leaf.view instanceof LinkedNotesView) leaf.view.render();
 		}
 	}
 
@@ -321,4 +416,8 @@ export default class LeavesNavigatorPlugin extends Plugin {
 		this.index.invalidate();
 		this.refreshSoon();
 	}
+}
+
+function noneRelated(branch: TFile | null): string {
+	return `Leaves navigator: no ${branch ? `related ${branch.basename} leaves` : "linked notes"} here.`;
 }

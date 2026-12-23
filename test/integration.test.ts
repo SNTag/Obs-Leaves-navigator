@@ -44,6 +44,7 @@ function setup(over: Partial<LeavesNavigatorSettings> = {}) {
 		saveSettings: async () => plugin.index.invalidate(),
 		getFocusedBranch: () => app.vault.getAbstractFileByPath(settings.focusedBranch),
 		currentFile: () => current,
+		noteView: () => null,
 		openFile: async (f: TFile, _newTab: boolean, mode?: string) => {
 			current = f;
 			opened.push({ path: f.path, mode });
@@ -136,4 +137,147 @@ test("study: branch order with branch notes, and selection changes keep your pla
 	await study.rebuild();
 	assert.deepEqual(names(study.queue), ["Chemistry", "Bonds", "Lipids"]);
 	assert.equal(study.current?.basename, "Bonds");
+});
+
+const HUB = "Atlas/Leaves/Loose.md";
+function setupLinked(over: Partial<LeavesNavigatorSettings> = {}) {
+	const ctx = setup(over);
+	ctx.plugin.app.metadataCache.resolvedLinks = {
+		[HUB]: { [HUB]: 1, "Atlas/Leaves/Mito.md": 1 }, // self-link and an outgoing link: neither counts
+		"Inbox/Elsewhere.md": { [HUB]: 2 }, // outside Atlas/Leaves
+		"Atlas/Leaves/Bonds.md": { [HUB]: 1 },
+		"Atlas/Leaves/Biology/Cell.md": { "Atlas/Leaves/Mito.md": 1 },
+	};
+	return ctx;
+}
+
+test("linked notes: every note linking here, anywhere in the vault, except itself", () => {
+	const { index, file } = setupLinked();
+	assert.deepEqual(names(index.linkedTo(file(HUB))), ["Bonds", "Elsewhere"]);
+	assert.deepEqual(names(index.linkedTo(file("Atlas/Leaves/Quarks.md"))), []);
+});
+
+test("linked notes: flipping keeps the original stack, then goes back to branches", async () => {
+	const { study, plugin, file } = setupLinked({ studyBranches: ["Atlas/Branches/Physics.md"], studyOrder: "branch" });
+	await study.startLinked(file(HUB));
+	assert.deepEqual(names(study.queue), ["Bonds", "Elsewhere"]);
+	await study.next();
+	await study.rebuild(false);
+	assert.equal(study.current?.basename, "Elsewhere");
+	assert.equal(study.hub?.path, HUB);
+
+	plugin.app.metadataCache.resolvedLinks = {}; // all links removed
+	await study.rebuild(false);
+	assert.equal(study.active, false);
+	assert.equal(study.hub, null);
+
+	await study.startLinked(file(HUB)); // nothing to flip through
+	assert.equal(study.active, false);
+	await study.start();
+	assert.deepEqual(names(study.queue), ["Entropy", "Quarks"]);
+});
+
+test("related: no branch means linked notes anywhere; a branch narrows them", () => {
+	const { index, file } = setupLinked();
+	const related = (b: TFile | null) => names(index.related(file(HUB), b).map((r) => r.file));
+	assert.deepEqual(related(null), ["Bonds", "Elsewhere", "Mito"]);
+	assert.deepEqual(related(file("Atlas/Branches/Biology.md")), ["Mito"]);
+});
+
+test("study: Esc twice edits the note, twice again goes back to reviewing", async () => {
+	const { study, plugin, file, opened } = setupLinked();
+	await study.startLinked(file(HUB));
+	let mode = "preview";
+	const view = { file: study.current, getMode: () => mode };
+	plugin.noteView = () => view;
+	plugin.setNoteMode = async (_v: unknown, m: string) => void (mode = m);
+	const key = async (k: string, extra: Record<string, unknown> = {}) => {
+		study.onKeydown({ key: k, target: null, preventDefault() {}, stopPropagation() {}, ...extra } as any);
+		await new Promise((r) => setTimeout(r));
+	};
+	await key("Escape");
+	assert.equal(mode, "preview");
+	await key("Escape");
+	assert.equal(mode, "source");
+	await key("Escape");
+	await key("a"); // another key in between
+	await key("Escape");
+	assert.equal(mode, "source");
+	await key("Escape");
+	assert.equal(mode, "preview");
+
+	// Editing some other note: going back reopens the queued one.
+	mode = "source";
+	view.file = file("Atlas/Leaves/Quarks.md");
+	await key("Escape");
+	await key("Escape");
+	assert.deepEqual(opened.at(-1), { path: "Atlas/Leaves/Bonds.md", mode: "preview" });
+
+	plugin.settings.studyDoubleEsc = false;
+	const before = opened.length;
+	await key("Escape");
+	await key("Escape");
+	assert.equal(opened.length, before);
+});
+
+test("study: editing a note doesn't reorder a recently-modified queue", async () => {
+	const { study, file } = setupLinked({ studyOrder: "modified" });
+	file("Atlas/Leaves/Bonds.md").stat.mtime = 2;
+	await study.startLinked(file(HUB));
+	await study.next();
+	file("Inbox/Elsewhere.md").stat.mtime = 9;
+	await study.rebuild(false);
+	assert.deepEqual(names(study.queue), ["Bonds", "Elsewhere"]);
+	assert.equal(study.index, 1);
+});
+
+test("linked notes: branch notes are left out, using the property and value from settings", () => {
+	const links = {
+		"Atlas/Branches/Biology.md": { [HUB]: 1 }, // Obs type: Branch
+		"Atlas/Branches/Physics.md": { [HUB]: 1 }, // Obs type: [[Branch]]
+		"Atlas/Branches/Draft.md": { [HUB]: 1 }, // in the folder, but not a branch
+		"Atlas/Leaves/Bonds.md": { [HUB]: 1 },
+	};
+	const check = (over: Partial<LeavesNavigatorSettings>, expected: string[]) => {
+		const { index, plugin, file } = setup(over);
+		plugin.app.metadataCache.resolvedLinks = links;
+		assert.deepEqual(names(index.linkedTo(file(HUB))), expected);
+		assert.deepEqual(names(index.related(file(HUB), null).map((r) => r.file)), expected);
+	};
+	check({}, ["Bonds", "Draft"]);
+	check({ branchFolder: "Somewhere/Else" }, ["Bonds", "Draft"]); // the property decides, not the folder
+	check({ branchValue: "Note" }, ["Biology", "Bonds", "Physics"]);
+	check({ branchProperty: "" }, ["Bonds"]); // no property: the folder decides
+	check({ branchProperty: "", branchFolder: "" }, ["Biology", "Bonds", "Draft", "Physics"]);
+});
+
+test("branch value can be a path, as in Obs type: Atlas/Branch", () => {
+	const { index, plugin, file } = setup({ branchValue: "Atlas/Branch", branchFolder: "Atlas/Branches/" });
+	const real = plugin.app.metadataCache.getFileCache;
+	plugin.app.metadataCache.getFileCache = (f: TFile) =>
+		f.basename === "Biology" ? { frontmatter: { "Obs type": "Atlas/Branch" } } : real(f);
+	plugin.app.metadataCache.resolvedLinks = {
+		"Atlas/Branches/Biology.md": { [HUB]: 1 },
+		"Atlas/Leaves/Bonds.md": { [HUB]: 1 },
+	};
+	assert.deepEqual(names(index.getBranches()), ["Biology"]);
+	assert.deepEqual(names(index.linkedTo(file(HUB))), ["Bonds"]);
+});
+
+test("exit returns to the original note as it was open; exit-here and branch study stay put", async () => {
+	const { study, plugin, file, opened } = setupLinked({ studyBranches: ["Atlas/Branches/Physics.md"] });
+	plugin.noteView = () => ({ file: file(HUB), getMode: () => "source" });
+	await study.startLinked(file(HUB));
+	await study.next();
+	await study.exit();
+	assert.equal(study.active, false);
+	assert.deepEqual(opened.at(-1), { path: HUB, mode: "source" });
+
+	await study.startLinked(file(HUB));
+	study.stop();
+	assert.equal(opened.at(-1)?.path, "Atlas/Leaves/Bonds.md");
+
+	await study.start();
+	await study.exit();
+	assert.equal(opened.at(-1)?.path, "Atlas/Leaves/Entropy.md");
 });

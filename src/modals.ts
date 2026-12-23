@@ -25,6 +25,30 @@ export class BranchSuggestModal extends FuzzySuggestModal<TFile> {
 	}
 }
 
+export class LinkedNoteModal extends FuzzySuggestModal<TFile> {
+	constructor(
+		app: App,
+		private files: TFile[],
+		hub: TFile,
+		private onChoose: (file: TFile, newTab?: boolean) => void,
+	) {
+		super(app);
+		this.setPlaceholder(`Search ${files.length} notes linked to ${hub.basename}…`);
+	}
+
+	getItems(): TFile[] {
+		return this.files;
+	}
+
+	getItemText(item: TFile): string {
+		return item.basename;
+	}
+
+	onChooseItem(item: TFile, evt: MouseEvent | KeyboardEvent): void {
+		this.onChoose(item, evt.ctrlKey || evt.metaKey || undefined);
+	}
+}
+
 export class RelatedLeafModal extends FuzzySuggestModal<RelatedLeaf> {
 	constructor(
 		app: App,

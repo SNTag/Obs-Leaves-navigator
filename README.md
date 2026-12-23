@@ -7,6 +7,7 @@ An Obsidian plugin for moving around a **branch** (a hub note such as `Atlas/Bra
 - **Random related leaf.** Opens a random leaf *of the same branch* that the current note is linked to, through any body link, embed, or frontmatter link (`related`, `projects`, …). Backlinks count too, unless you turn them off.
 - **Choose related leaf.** The same set of leaves, in a fuzzy picker.
 - **Study mode.** Tick one or more branches, then flip through their leaves in order with an on-screen **◀ 3 / 27 ▶** bar, the **← / →** keys, or hotkeys. Useful for review.
+- **Linked notes.** A searchable stack of every note that links to the one you're on. Works on any note, no branch needed.
 
 A leaf can belong to several branches. The panel shows the current note's other branches as "Also in: …" chips. Click one to switch focus.
 
@@ -74,6 +75,24 @@ Run **Open panel**, or click the branch ribbon icon. The panel opens in the righ
 - the related leaves of the note you're on. Click one to open it; Ctrl/Cmd-click or middle-click opens it in a new tab.
 - "Also in: …" chips for the current note's other branches
 
+### Linked notes
+
+Run **Open linked notes panel**, or click the layers ribbon icon. The panel lists every note in the vault that links to the note you're on, and follows you as you move between notes. It uses the same rule as this base filter:
+
+```yaml
+filters:
+  and:
+    - file.hasLink(this.file)
+    - file.path != this.file.path
+```
+
+Links in the body, embeds and frontmatter links all count. Branch notes are left out: any note whose **Branch property** has the **Branch property value** from settings (`Obs type: Branch` by default), in whatever folder. If no property is set, notes in the branch folder are left out instead.
+
+- **Search** narrows the stack by title, alias, folder or tag (not note text). Words can be in any order. Enter opens the first match.
+- Click a card to open it; Ctrl/Cmd-click or middle-click opens it in a new tab.
+- **Pin** keeps the current stack while you open notes from it. Without it, the panel moves on to the note you opened.
+- **Flip through all** goes through the whole stack with the study controls below (◀ ▶ bar, ← / →, hotkeys), using the study order setting. The panel stays on the original note until you stop. **Stop flipping**, the bar's ✕ and **Study: exit** take you back to that note; **Study: exit and stay on this note** leaves you on the one you reached.
+
 ### Study mode
 
 1. In the panel's **Study** section, tick the branches you want to review. Each row shows how many leaves it has; use the filter box and **All** / **None** for long lists. If nothing is ticked, the focused branch is used.
@@ -83,6 +102,8 @@ Run **Open panel**, or click the branch ribbon icon. The panel opens in the righ
    - the **← / →** keys;
    - **Study: next note** / **Study: previous note**, which you can bind to any hotkey;
    - the panel's ◀ ▶ buttons, or clicking a note in its **Queue** list.
+
+**To edit a note mid-review,** press **Esc** twice. The note switches to editing with the cursor ready, and ← / → move the cursor as usual. Press **Esc** twice again to go back to reviewing where you left off. The bar's pencil button and the **Study: edit note / back to review** command do the same.
 
 Notes open in reading view by default. ←/→ are ignored while you are typing in the editor or a text box, so reading view lets them always flip notes. Ticking or unticking a branch while studying updates the queue and keeps your place, and opening a queued note any other way moves the position to it. **Study the current note's branches only** narrows the queue to the branches of the note you're on and starts studying.
 
@@ -97,14 +118,20 @@ Notes open in reading view by default. ←/→ are ignored while you are typing 
 | Open random related leaf | Random leaf linked to or from the current note, within the focused branch |
 | Choose related leaf | Pick from those related leaves |
 | Open focused branch note | Jump back to the hub note |
+| Open linked notes panel | Opens the stack of notes linking to the current note |
+| Search notes linked to the current note | Find one note in the stack by name and jump to it |
+| Flip through notes linked to the current note | Review the whole stack one note after another |
 | Start/stop studying the selected branches | Toggle study mode |
 | Study: next note / Study: previous note | Move through the study queue (starts studying if it's off) |
+| Study: exit | Stop. When flipping through linked notes, go back to the note you started from; when studying branches, stay where you are |
+| Study: exit and stay on this note | Stop and stay on the open note |
+| Study: edit note / back to review | Same as pressing Esc twice while studying |
 | Study: shuffle queue | Shuffle the remaining queue |
 | Study the current note's branches only | Select the current note's branches and start studying |
 
 Assign hotkeys in **Settings → Hotkeys** (search "Leaves Navigator"). The plugin sets no default hotkeys, following Obsidian's plugin guidelines.
 
-Commands that need a branch open the branch picker first when none is focused.
+**Open random leaf** and **Open focused branch note** open the branch picker first when none is focused. Commands about the current note's links never ask: with no focused branch, the related-leaf commands and the panel's related list cover every note linked to or from the current one, except branch notes.
 
 ### Random picks
 
@@ -130,6 +157,7 @@ Commands that need a branch open the branch picker first when none is focused.
 | Study: wrap around | on | After the last note, go back to the first. |
 | Study: open in reading view | on | So ←/→ always flip notes. |
 | Study: arrow keys | on | ←/→ go to the previous/next note while studying. |
+| Study: Esc twice to edit | on | Esc twice switches between reviewing and editing the note. |
 | Study: floating buttons | on | Show the ◀ ▶ bar while studying. |
 | Study: include branch notes | off | Put each selected branch note before its leaves. |
 
@@ -165,9 +193,10 @@ Source lives in `src/`, tests in `test/`:
 | `main.ts` | Plugin entry: commands, ribbon, status bar, random picking, opening files |
 | `branchIndex.ts` | Finds branches, works out which leaves belong to them, and finds related leaves |
 | `view.ts` | Sidebar panel |
+| `linkedView.ts` | Linked notes panel |
 | `study.ts` | Study mode: queue, floating bar, arrow keys |
 | `util.ts` | Frontmatter and link parsing helpers |
-| `modals.ts` | Branch and related-leaf pickers |
+| `modals.ts` | Branch, related-leaf and linked-note pickers |
 | `settings.ts`, `settingsTab.ts` | Settings and their UI |
 
 To release, bump the version in `manifest.json`, `package.json` and `versions.json`, then push a matching tag (e.g. `0.1.1`). The release workflow builds the plugin and attaches `main.js`, `manifest.json` and `styles.css` to a GitHub release.

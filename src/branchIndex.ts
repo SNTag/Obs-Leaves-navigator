@@ -62,16 +62,17 @@ export class BranchIndex {
 	/**
 	 * Leaves of `branch` connected to `file` by any link: body links, embeds,
 	 * frontmatter links (incl. the membership fields), and optionally backlinks.
+	 * Without a branch, connected notes anywhere in the vault except branch notes.
 	 */
-	related(file: TFile, branch: TFile): RelatedLeaf[] {
+	related(file: TFile, branch: TFile | null): RelatedLeaf[] {
 		this.ensureBuilt();
-		const members = this.leavesByBranch.get(branch.path);
-		if (!members) return [];
+		const members = branch ? (this.leavesByBranch.get(branch.path) ?? new Set<string>()) : null;
 		const found = new Map<string, RelatedLeaf>();
 		const add = (path: string, dir: "outgoing" | "incoming") => {
-			if (path === file.path || !members.has(path)) return;
+			if (path === file.path || (members && !members.has(path))) return;
 			const target = this.app.vault.getAbstractFileByPath(path);
-			if (!(target instanceof TFile)) return;
+			if (!(target instanceof TFile) || target.extension !== "md") return; // skip images etc.
+			if (!branch && this.isBranchType(target)) return;
 			const entry = found.get(path) ?? { file: target, outgoing: false, incoming: false };
 			entry[dir] = true;
 			found.set(path, entry);
@@ -90,6 +91,21 @@ export class BranchIndex {
 		}
 
 		return [...found.values()].sort((a, b) => a.file.basename.localeCompare(b.file.basename));
+	}
+
+	/**
+	 * Every note in the vault that links to `file`, whatever its branch. Same as
+	 * the base filter `file.hasLink(this.file)` and `file.path != this.file.path`,
+	 * minus branch notes.
+	 */
+	linkedTo(file: TFile): TFile[] {
+		const paths = new Set<string>();
+		for (const [source, targets] of Object.entries(this.app.metadataCache.resolvedLinks)) {
+			if (source !== file.path && targets[file.path]) paths.add(source);
+		}
+		return this.toFiles(paths).filter((f) => !this.isBranchType(f)).sort((a, b) =>
+			a.basename.localeCompare(b.basename, undefined, { numeric: true }),
+		);
 	}
 
 	private ensureBuilt(): void {
@@ -147,8 +163,21 @@ export class BranchIndex {
 	private looksLikeBranch(file: TFile, s: LeavesNavigatorSettings): boolean {
 		const folder = trimSlashes(s.branchFolder);
 		if (folder && !file.path.startsWith(folder + "/")) return false;
+		return !s.branchProperty.trim() || this.hasBranchProperty(file, s);
+	}
+
+	/**
+	 * Marked as a branch by the property and value in settings, in any folder.
+	 * With no property set, the branch folder decides; with neither, nothing does.
+	 */
+	private isBranchType(file: TFile): boolean {
+		const s = this.getSettings();
+		if (s.branchProperty.trim()) return this.hasBranchProperty(file, s);
+		return !!trimSlashes(s.branchFolder) && this.looksLikeBranch(file, s);
+	}
+
+	private hasBranchProperty(file: TFile, s: LeavesNavigatorSettings): boolean {
 		const prop = s.branchProperty.trim();
-		if (!prop) return true;
 		const value = getProperty(this.app.metadataCache.getFileCache(file)?.frontmatter, prop);
 		const wanted = s.branchValue.trim().toLowerCase();
 		// Accept `Branch`, `[[Branch]]` and lists containing either.

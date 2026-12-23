@@ -106,7 +106,7 @@ export class LeavesNavigatorSettingTab extends PluginSettingTab {
 					}),
 			);
 		const toggle = (name: string, desc: string, key: keyof Pick<LeavesNavigatorSettings,
-			"studyWrap" | "studyReadingView" | "studyArrowKeys" | "studyShowBar" | "studyIncludeBranchNote">) =>
+			"studyWrap" | "studyReadingView" | "studyArrowKeys" | "studyDoubleEsc" | "studyShowBar" | "studyIncludeBranchNote">) =>
 			new Setting(containerEl)
 				.setName(name)
 				.setDesc(desc)
@@ -125,6 +125,11 @@ export class LeavesNavigatorSettingTab extends PluginSettingTab {
 			"studyReadingView",
 		);
 		toggle("Arrow keys", "← and → go to the previous and next note while studying, except while typing.", "studyArrowKeys");
+		toggle(
+			"Esc twice to edit",
+			"While studying, press Esc twice to edit the note, and twice again to go back to reviewing. Turn off if it gets in the way of Vim key bindings.",
+			"studyDoubleEsc",
+		);
 		toggle("Floating buttons", "Show the ◀ n / N ▶ bar at the bottom of the window while studying.", "studyShowBar");
 		toggle("Include branch notes", "Put each selected branch note before its leaves.", "studyIncludeBranchNote");
 	}
