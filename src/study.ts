@@ -10,6 +10,8 @@ export class StudySession {
 	active = false;
 	queue: TFile[] = [];
 	index = -1;
+	/** Set when flipping through the notes linked to this one instead of the selected branches. */
+	hub: TFile | null = null;
 	private barEl: HTMLElement | null = null;
 	/** Set while we open a file ourselves, so file-open doesn't fight us. */
 	private navigating = false;
@@ -26,7 +28,18 @@ export class StudySession {
 		return this.plugin.index.getBranches().filter((b) => wanted.has(b.path));
 	}
 
+	/** Flip through the notes that link to `hub`. */
+	async startLinked(hub: TFile): Promise<void> {
+		if (!this.plugin.index.linkedTo(hub).length) {
+			new Notice(`Leaves navigator: no notes link to ${hub.basename}.`);
+			return;
+		}
+		this.hub = hub;
+		await this.begin();
+	}
+
 	async start(): Promise<void> {
+		this.hub = null;
 		// Nothing ticked yet: fall back to the focused branch.
 		if (!this.selectedBranches().length) {
 			const focused = this.plugin.getFocusedBranch();
@@ -38,6 +51,10 @@ export class StudySession {
 			this.plugin.settings.studyBranches = [focused.path];
 			await this.plugin.saveSettings();
 		}
+		await this.begin();
+	}
+
+	private async begin(): Promise<void> {
 		this.queue = this.buildQueue();
 		if (!this.queue.length) {
 			new Notice("Leaves navigator: the selected branches have no leaves.");
@@ -56,6 +73,7 @@ export class StudySession {
 	stop(): void {
 		if (!this.active) return;
 		this.active = false;
+		this.hub = null;
 		this.queue = [];
 		this.index = -1;
 		this.changed();
@@ -85,8 +103,13 @@ export class StudySession {
 			this.queue = fresh;
 		}
 		if (!this.queue.length) {
+			const hub = this.hub;
 			this.stop();
-			new Notice("Leaves navigator: no leaves left in the selected branches.");
+			new Notice(
+				hub
+					? `Leaves navigator: no notes link to ${hub.basename} any more.`
+					: "Leaves navigator: no leaves left in the selected branches.",
+			);
 			return;
 		}
 		const at = keep ? this.queue.findIndex((f) => f.path === keep.path) : -1;
@@ -172,6 +195,9 @@ export class StudySession {
 	buildQueue(): TFile[] {
 		const s = this.plugin.settings;
 		const index = this.plugin.index;
+		// "Branch, then title" has no branches to go by here, so it means title.
+		if (this.hub) return this.sorted(index.linkedTo(this.hub));
+
 		const branches = this.selectedBranches(); // already sorted by name
 		const seen = new Set<string>();
 		const dedupe = (files: TFile[]) =>
@@ -184,22 +210,20 @@ export class StudySession {
 		}
 
 		const head = s.studyIncludeBranchNote ? dedupe(branches) : [];
-		let leaves = dedupe(branches.flatMap((b) => index.getLeaves(b)));
-		switch (s.studyOrder) {
-			case "title":
-				leaves.sort((a, b) => a.basename.localeCompare(b.basename, undefined, { numeric: true }));
-				break;
+		return [...head, ...this.sorted(dedupe(branches.flatMap((b) => index.getLeaves(b))))];
+	}
+
+	private sorted(files: TFile[]): TFile[] {
+		switch (this.plugin.settings.studyOrder) {
 			case "modified":
-				leaves.sort((a, b) => b.stat.mtime - a.stat.mtime);
-				break;
+				return files.sort((a, b) => b.stat.mtime - a.stat.mtime);
 			case "created":
-				leaves.sort((a, b) => b.stat.ctime - a.stat.ctime);
-				break;
+				return files.sort((a, b) => b.stat.ctime - a.stat.ctime);
 			case "shuffle":
-				leaves = shuffled(leaves);
-				break;
+				return shuffled(files);
+			default:
+				return files.sort((a, b) => a.basename.localeCompare(b.basename, undefined, { numeric: true }));
 		}
-		return [...head, ...leaves];
 	}
 
 	private changed(): void {
@@ -235,10 +259,12 @@ export class StudySession {
 		if (file) {
 			info.createDiv({ cls: "leaves-nav-bar-title", text: file.basename });
 			const selected = new Set(this.plugin.settings.studyBranches);
-			const names = this.plugin.index
-				.branchesOf(file)
-				.filter((b) => selected.has(b.path))
-				.map((b) => b.basename);
+			const names = this.hub
+				? [`Linked to ${this.hub.basename}`]
+				: this.plugin.index
+						.branchesOf(file)
+						.filter((b) => selected.has(b.path))
+						.map((b) => b.basename);
 			if (names.length) info.createDiv({ cls: "leaves-nav-bar-branch", text: names.join(", ") });
 		}
 		button("chevron-right", "Next (→)", () => void this.next(), "is-big");

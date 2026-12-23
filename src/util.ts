@@ -63,3 +63,12 @@ export function step(index: number, delta: number, len: number, wrap: boolean): 
 	if (wrap) return ((n % len) + len) % len;
 	return Math.max(0, Math.min(len - 1, n));
 }
+
+/** True when every word of `query` appears somewhere in `text` (any case, any order). */
+export function matchesQuery(text: string, query: string): boolean {
+	const haystack = text.toLowerCase();
+	return query
+		.toLowerCase()
+		.split(/\s+/)
+		.every((word) => haystack.includes(word));
+}

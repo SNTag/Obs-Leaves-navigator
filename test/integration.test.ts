@@ -137,3 +137,41 @@ test("study: branch order with branch notes, and selection changes keep your pla
 	assert.deepEqual(names(study.queue), ["Chemistry", "Bonds", "Lipids"]);
 	assert.equal(study.current?.basename, "Bonds");
 });
+
+const HUB = "Atlas/Leaves/Loose.md";
+function setupLinked(over: Partial<LeavesNavigatorSettings> = {}) {
+	const ctx = setup(over);
+	ctx.plugin.app.metadataCache.resolvedLinks = {
+		[HUB]: { [HUB]: 1, "Atlas/Leaves/Mito.md": 1 }, // self-link and an outgoing link: neither counts
+		"Inbox/Elsewhere.md": { [HUB]: 2 }, // outside Atlas/Leaves
+		"Atlas/Leaves/Bonds.md": { [HUB]: 1 },
+		"Atlas/Leaves/Biology/Cell.md": { "Atlas/Leaves/Mito.md": 1 },
+	};
+	return ctx;
+}
+
+test("linked notes: every note linking here, anywhere in the vault, except itself", () => {
+	const { index, file } = setupLinked();
+	assert.deepEqual(names(index.linkedTo(file(HUB))), ["Bonds", "Elsewhere"]);
+	assert.deepEqual(names(index.linkedTo(file("Atlas/Leaves/Quarks.md"))), []);
+});
+
+test("linked notes: flipping keeps the original stack, then goes back to branches", async () => {
+	const { study, plugin, file } = setupLinked({ studyBranches: ["Atlas/Branches/Physics.md"], studyOrder: "branch" });
+	await study.startLinked(file(HUB));
+	assert.deepEqual(names(study.queue), ["Bonds", "Elsewhere"]);
+	await study.next();
+	await study.rebuild(false);
+	assert.equal(study.current?.basename, "Elsewhere");
+	assert.equal(study.hub?.path, HUB);
+
+	plugin.app.metadataCache.resolvedLinks = {}; // all links removed
+	await study.rebuild(false);
+	assert.equal(study.active, false);
+	assert.equal(study.hub, null);
+
+	await study.startLinked(file(HUB)); // nothing to flip through
+	assert.equal(study.active, false);
+	await study.start();
+	assert.deepEqual(names(study.queue), ["Entropy", "Quarks"]);
+});

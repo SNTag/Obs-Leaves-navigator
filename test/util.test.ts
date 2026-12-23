@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import * as assert from "node:assert/strict";
-import { flattenValues, getProperty, linkpathOf, shuffled, step } from "../src/util";
+import { flattenValues, getProperty, linkpathOf, shuffled, step, matchesQuery } from "../src/util";
 
 test("flattenValues handles every frontmatter shape", () => {
 	assert.deepEqual(flattenValues("Foo"), ["Foo"]);
@@ -39,4 +39,10 @@ test("shuffled keeps every element and leaves the input alone", () => {
 	const a = [1, 2, 3, 4, 5];
 	assert.deepEqual([...shuffled(a)].sort(), a);
 	assert.deepEqual(a, [1, 2, 3, 4, 5]);
+});
+
+test("matchesQuery needs every word, in any order and case", () => {
+	assert.ok(matchesQuery("Atlas/Leaves/Discount rate.md\n#finance", "RATE #fin"));
+	assert.ok(matchesQuery("anything", "  "));
+	assert.ok(!matchesQuery("Discount rate", "discount bond"));
 });

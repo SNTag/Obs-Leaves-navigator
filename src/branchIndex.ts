@@ -92,6 +92,20 @@ export class BranchIndex {
 		return [...found.values()].sort((a, b) => a.file.basename.localeCompare(b.file.basename));
 	}
 
+	/**
+	 * Every note in the vault that links to `file`, whatever its branch. Same as
+	 * the base filter `file.hasLink(this.file)` and `file.path != this.file.path`.
+	 */
+	linkedTo(file: TFile): TFile[] {
+		const paths = new Set<string>();
+		for (const [source, targets] of Object.entries(this.app.metadataCache.resolvedLinks)) {
+			if (source !== file.path && targets[file.path]) paths.add(source);
+		}
+		return this.toFiles(paths).sort((a, b) =>
+			a.basename.localeCompare(b.basename, undefined, { numeric: true }),
+		);
+	}
+
 	private ensureBuilt(): void {
 		if (this.branches) return;
 		const s = this.getSettings();

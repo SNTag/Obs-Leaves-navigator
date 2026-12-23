@@ -1,6 +1,7 @@
 import { MarkdownView, Notice, Plugin, TAbstractFile, TFile, debounce } from "obsidian";
 import { BranchIndex } from "./branchIndex";
-import { BranchSuggestModal, RelatedLeafModal } from "./modals";
+import { LinkedNotesView, VIEW_TYPE_LINKED_NOTES } from "./linkedView";
+import { BranchSuggestModal, LinkedNoteModal, RelatedLeafModal } from "./modals";
 import { DEFAULT_SETTINGS, LeavesNavigatorSettings } from "./settings";
 import { LeavesNavigatorSettingTab } from "./settingsTab";
 import { StudySession } from "./study";
@@ -22,10 +23,12 @@ export default class LeavesNavigatorPlugin extends Plugin {
 		this.study = new StudySession(this);
 
 		this.registerView(VIEW_TYPE_LEAVES_NAVIGATOR, (leaf) => new LeavesNavigatorView(leaf, this));
+		this.registerView(VIEW_TYPE_LINKED_NOTES, (leaf) => new LinkedNotesView(leaf, this));
 		this.addSettingTab(new LeavesNavigatorSettingTab(this.app, this));
 
 		this.addRibbonIcon("shuffle", "Open random leaf in focused branch", () => void this.openRandomLeaf());
 		this.addRibbonIcon("git-branch", "Open leaves navigator", () => void this.activateView());
+		this.addRibbonIcon("layers", "Open linked notes", () => void this.activateView(VIEW_TYPE_LINKED_NOTES));
 
 		this.statusEl = this.addStatusBarItem();
 		this.statusEl.addClass("mod-clickable", "leaves-nav-status");
@@ -57,6 +60,33 @@ export default class LeavesNavigatorPlugin extends Plugin {
 				const branch = this.getFocusedBranch();
 				if (branch) void this.openFile(branch);
 				else this.chooseBranch((b) => void this.openFile(b));
+			},
+		});
+
+		// ── Linked notes ──
+		this.addCommand({
+			id: "open-linked-panel",
+			name: "Open linked notes panel",
+			callback: () => void this.activateView(VIEW_TYPE_LINKED_NOTES),
+		});
+		this.addCommand({
+			id: "search-linked-notes",
+			name: "Search notes linked to the current note",
+			checkCallback: (checking) => {
+				const file = this.currentFile();
+				if (!file) return false;
+				if (!checking) this.searchLinkedNotes(file);
+				return true;
+			},
+		});
+		this.addCommand({
+			id: "study-linked-notes",
+			name: "Flip through notes linked to the current note",
+			checkCallback: (checking) => {
+				const file = this.currentFile();
+				if (!file) return false;
+				if (!checking) void this.study.startLinked(file);
+				return true;
 			},
 		});
 
@@ -132,6 +162,7 @@ export default class LeavesNavigatorPlugin extends Plugin {
 	async setStudyBranches(paths: string[], start = false): Promise<void> {
 		this.settings.studyBranches = paths;
 		await this.saveSettings();
+		if (start) this.study.hub = null;
 		if (this.study.active) await this.study.rebuild();
 		else if (start) await this.study.start();
 		this.refresh();
@@ -262,6 +293,15 @@ export default class LeavesNavigatorPlugin extends Plugin {
 		});
 	}
 
+	private searchLinkedNotes(hub: TFile): void {
+		const files = this.index.linkedTo(hub);
+		if (!files.length) {
+			new Notice(`Leaves navigator: no notes link to ${hub.basename}.`);
+			return;
+		}
+		new LinkedNoteModal(this.app, files, hub, (f, newTab) => void this.openFile(f, newTab)).open();
+	}
+
 	async openFile(file: TFile, newTab = this.settings.openInNewTab, mode?: "preview" | "source"): Promise<void> {
 		await this.app.workspace
 			.getLeaf(newTab ? "tab" : false)
@@ -283,13 +323,13 @@ export default class LeavesNavigatorPlugin extends Plugin {
 
 	// ── UI plumbing ──────────────────────────────────────────────────────────
 
-	async activateView(): Promise<void> {
+	async activateView(type = VIEW_TYPE_LEAVES_NAVIGATOR): Promise<void> {
 		const { workspace } = this.app;
-		let leaf = workspace.getLeavesOfType(VIEW_TYPE_LEAVES_NAVIGATOR)[0];
+		let leaf = workspace.getLeavesOfType(type)[0];
 		if (!leaf) {
 			const right = workspace.getRightLeaf(false);
 			if (!right) return;
-			await right.setViewState({ type: VIEW_TYPE_LEAVES_NAVIGATOR, active: true });
+			await right.setViewState({ type, active: true });
 			leaf = right;
 		}
 		workspace.revealLeaf(leaf);
@@ -300,6 +340,9 @@ export default class LeavesNavigatorPlugin extends Plugin {
 		this.statusEl?.setText(branch ? `🌿 ${branch.basename}` : "🌿 No branch");
 		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_LEAVES_NAVIGATOR)) {
 			if (leaf.view instanceof LeavesNavigatorView) leaf.view.render();
+		}
+		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_LINKED_NOTES)) {
+			if (leaf.view instanceof LinkedNotesView) leaf.view.render();
 		}
 	}
 

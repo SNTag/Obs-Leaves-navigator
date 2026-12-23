@@ -261,3 +261,45 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
+
+/* ── Linked notes panel ──────────────────────────────────────────────── */
+
+.leaves-nav-stack-title {
+	flex: 1;
+	min-width: 0;
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.leaves-nav-stack-search {
+	flex: none;
+	width: 100%;
+}
+
+.leaves-nav-stack {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-1);
+}
+
+.leaves-nav-card {
+	padding: var(--size-4-2);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s);
+	background: var(--background-primary);
+	cursor: pointer;
+	overflow-wrap: anywhere;
+}
+
+.leaves-nav-card:hover {
+	background: var(--background-modifier-hover);
+}
+
+.leaves-nav-card.is-current {
+	border-color: var(--interactive-accent);
+}
+
+.leaves-nav-card-path {
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+}

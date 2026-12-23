@@ -1,6 +1,6 @@
 {
 	"name": "leaves-navigator",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"description": "Focus on a branch note and jump between its leaves: random leaf, a leaf linked to the current note within the same branch, or flip through selected branches in study mode.",
 	"main": "main.js",
 	"scripts": {
