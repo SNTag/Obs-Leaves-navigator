@@ -126,7 +126,7 @@ Notes open in reading view by default. ←/→ are ignored while you are typing 
 
 Assign hotkeys in **Settings → Hotkeys** (search "Leaves Navigator"). The plugin sets no default hotkeys, following Obsidian's plugin guidelines.
 
-Commands that need a branch open the branch picker first when none is focused.
+**Open random leaf** and **Open focused branch note** open the branch picker first when none is focused. Commands about the current note's links never ask: with no focused branch, the related-leaf commands and the panel's related list cover every note linked to or from the current one.
 
 ### Random picks
 

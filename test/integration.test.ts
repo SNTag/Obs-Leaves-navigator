@@ -175,3 +175,10 @@ test("linked notes: flipping keeps the original stack, then goes back to branche
 	await study.start();
 	assert.deepEqual(names(study.queue), ["Entropy", "Quarks"]);
 });
+
+test("related: no branch means linked notes anywhere; a branch narrows them", () => {
+	const { index, file } = setupLinked();
+	const related = (b: TFile | null) => names(index.related(file(HUB), b).map((r) => r.file));
+	assert.deepEqual(related(null), ["Bonds", "Elsewhere", "Mito"]);
+	assert.deepEqual(related(file("Atlas/Branches/Biology.md")), ["Mito"]);
+});

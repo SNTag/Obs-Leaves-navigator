@@ -261,36 +261,40 @@ export default class LeavesNavigatorPlugin extends Plugin {
 		});
 	}
 
+	// The related commands never ask for a branch: a focused one narrows the
+	// results, otherwise they cover every note linked to or from this one.
+
 	async openRandomRelatedLeaf(): Promise<void> {
-		this.withBranch(async (branch) => {
-			const current = this.currentFile();
-			const related = current ? this.index.related(current, branch) : [];
-			const pick = this.pickRandom(related.map((r) => r.file));
-			if (pick) {
-				await this.openFile(pick);
-			} else if (this.settings.relatedFallbackToRandom) {
-				new Notice(`No related ${branch.basename} leaves here. Opening a random one.`);
-				await this.openRandomLeaf();
-			} else {
-				new Notice(`Leaves navigator: no related ${branch.basename} leaves here.`);
-			}
-		});
+		const current = this.currentFile();
+		if (!current) {
+			new Notice("Leaves navigator: no note open.");
+			return;
+		}
+		const branch = this.getFocusedBranch();
+		const pick = this.pickRandom(this.index.related(current, branch).map((r) => r.file));
+		if (pick) {
+			await this.openFile(pick);
+		} else if (branch && this.settings.relatedFallbackToRandom) {
+			new Notice(`No related ${branch.basename} leaves here. Opening a random one.`);
+			await this.openRandomLeaf();
+		} else {
+			new Notice(noneRelated(branch));
+		}
 	}
 
 	async chooseRelatedLeaf(): Promise<void> {
-		this.withBranch((branch) => {
-			const current = this.currentFile();
-			if (!current) {
-				new Notice("Leaves navigator: no note open.");
-				return;
-			}
-			const related = this.index.related(current, branch);
-			if (!related.length) {
-				new Notice(`Leaves navigator: no related ${branch.basename} leaves here.`);
-				return;
-			}
-			new RelatedLeafModal(this.app, related, (r, newTab) => void this.openFile(r.file, newTab)).open();
-		});
+		const current = this.currentFile();
+		if (!current) {
+			new Notice("Leaves navigator: no note open.");
+			return;
+		}
+		const branch = this.getFocusedBranch();
+		const related = this.index.related(current, branch);
+		if (!related.length) {
+			new Notice(noneRelated(branch));
+			return;
+		}
+		new RelatedLeafModal(this.app, related, (r, newTab) => void this.openFile(r.file, newTab)).open();
 	}
 
 	private searchLinkedNotes(hub: TFile): void {
@@ -364,4 +368,8 @@ export default class LeavesNavigatorPlugin extends Plugin {
 		this.index.invalidate();
 		this.refreshSoon();
 	}
+}
+
+function noneRelated(branch: TFile | null): string {
+	return `Leaves navigator: no ${branch ? `related ${branch.basename} leaves` : "linked notes"} here.`;
 }

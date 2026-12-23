@@ -62,16 +62,16 @@ export class BranchIndex {
 	/**
 	 * Leaves of `branch` connected to `file` by any link: body links, embeds,
 	 * frontmatter links (incl. the membership fields), and optionally backlinks.
+	 * Without a branch, connected notes anywhere in the vault.
 	 */
-	related(file: TFile, branch: TFile): RelatedLeaf[] {
+	related(file: TFile, branch: TFile | null): RelatedLeaf[] {
 		this.ensureBuilt();
-		const members = this.leavesByBranch.get(branch.path);
-		if (!members) return [];
+		const members = branch ? (this.leavesByBranch.get(branch.path) ?? new Set<string>()) : null;
 		const found = new Map<string, RelatedLeaf>();
 		const add = (path: string, dir: "outgoing" | "incoming") => {
-			if (path === file.path || !members.has(path)) return;
+			if (path === file.path || (members && !members.has(path))) return;
 			const target = this.app.vault.getAbstractFileByPath(path);
-			if (!(target instanceof TFile)) return;
+			if (!(target instanceof TFile) || target.extension !== "md") return; // skip images etc.
 			const entry = found.get(path) ?? { file: target, outgoing: false, incoming: false };
 			entry[dir] = true;
 			found.set(path, entry);

@@ -75,15 +75,14 @@ export class LeavesNavigatorView extends ItemView {
 					? "Pick a branch to focus on."
 					: "No branch notes found. Check the plugin settings.",
 			});
-			return;
+		} else {
+			const leaves = plugin.index.getLeaves(branch);
+			el.createDiv({ cls: "leaves-nav-meta", text: `${leaves.length} leaves in ${branch.basename}` });
 		}
-
-		const leaves = plugin.index.getLeaves(branch);
-		el.createDiv({ cls: "leaves-nav-meta", text: `${leaves.length} leaves in ${branch.basename}` });
 
 		// Actions
 		const actions = el.createDiv({ cls: "leaves-nav-actions" });
-		this.textButton(actions, "shuffle", "Random leaf", () => void plugin.openRandomLeaf());
+		if (branch) this.textButton(actions, "shuffle", "Random leaf", () => void plugin.openRandomLeaf());
 		this.textButton(actions, "dices", "Random related", () => void plugin.openRandomRelatedLeaf());
 
 		// Current note
@@ -95,10 +94,10 @@ export class LeavesNavigatorView extends ItemView {
 		heading.createSpan({ text: "Related to " });
 		heading.createEl("strong", { text: current.basename });
 
-		const others = plugin.index.branchesOf(current).filter((b) => b.path !== branch.path);
+		const others = plugin.index.branchesOf(current).filter((b) => b.path !== branch?.path);
 		if (others.length) {
 			const also = section.createDiv({ cls: "leaves-nav-also" });
-			also.createSpan({ text: "Also in: " });
+			also.createSpan({ text: branch ? "Also in: " : "In: " });
 			for (const b of others) {
 				const chip = also.createEl("a", { cls: "leaves-nav-chip", text: b.basename });
 				chip.setAttr("aria-label", `Focus on ${b.basename}`);
@@ -110,7 +109,7 @@ export class LeavesNavigatorView extends ItemView {
 		if (!related.length) {
 			section.createDiv({
 				cls: "leaves-nav-empty",
-				text: `No links to other ${branch.basename} leaves.`,
+				text: branch ? `No links to other ${branch.basename} leaves.` : "No linked notes.",
 			});
 			return;
 		}

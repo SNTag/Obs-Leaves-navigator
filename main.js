@@ -151,24 +151,24 @@ var BranchIndex = class {
   /**
    * Leaves of `branch` connected to `file` by any link: body links, embeds,
    * frontmatter links (incl. the membership fields), and optionally backlinks.
+   * Without a branch, connected notes anywhere in the vault.
    */
   related(file, branch) {
-    var _a;
+    var _a, _b;
     this.ensureBuilt();
-    const members = this.leavesByBranch.get(branch.path);
-    if (!members) return [];
+    const members = branch ? (_a = this.leavesByBranch.get(branch.path)) != null ? _a : /* @__PURE__ */ new Set() : null;
     const found = /* @__PURE__ */ new Map();
     const add = (path, dir) => {
       var _a2;
-      if (path === file.path || !members.has(path)) return;
+      if (path === file.path || members && !members.has(path)) return;
       const target = this.app.vault.getAbstractFileByPath(path);
-      if (!(target instanceof import_obsidian.TFile)) return;
+      if (!(target instanceof import_obsidian.TFile) || target.extension !== "md") return;
       const entry = (_a2 = found.get(path)) != null ? _a2 : { file: target, outgoing: false, incoming: false };
       entry[dir] = true;
       found.set(path, entry);
     };
     const resolved = this.app.metadataCache.resolvedLinks;
-    for (const target of Object.keys((_a = resolved[file.path]) != null ? _a : {})) add(target, "outgoing");
+    for (const target of Object.keys((_b = resolved[file.path]) != null ? _b : {})) add(target, "outgoing");
     for (const target of this.fieldTargets(file)) add(target.path, "outgoing");
     if (this.getSettings().includeBacklinks) {
       for (const [source, targets] of Object.entries(resolved)) {
@@ -906,12 +906,12 @@ var LeavesNavigatorView = class extends import_obsidian6.ItemView {
         cls: "leaves-nav-empty",
         text: branches.length ? "Pick a branch to focus on." : "No branch notes found. Check the plugin settings."
       });
-      return;
+    } else {
+      const leaves = plugin.index.getLeaves(branch);
+      el.createDiv({ cls: "leaves-nav-meta", text: `${leaves.length} leaves in ${branch.basename}` });
     }
-    const leaves = plugin.index.getLeaves(branch);
-    el.createDiv({ cls: "leaves-nav-meta", text: `${leaves.length} leaves in ${branch.basename}` });
     const actions = el.createDiv({ cls: "leaves-nav-actions" });
-    this.textButton(actions, "shuffle", "Random leaf", () => void plugin.openRandomLeaf());
+    if (branch) this.textButton(actions, "shuffle", "Random leaf", () => void plugin.openRandomLeaf());
     this.textButton(actions, "dices", "Random related", () => void plugin.openRandomRelatedLeaf());
     const current = plugin.currentFile();
     if (!current) return;
@@ -919,10 +919,10 @@ var LeavesNavigatorView = class extends import_obsidian6.ItemView {
     const heading = section.createDiv({ cls: "leaves-nav-heading" });
     heading.createSpan({ text: "Related to " });
     heading.createEl("strong", { text: current.basename });
-    const others = plugin.index.branchesOf(current).filter((b) => b.path !== branch.path);
+    const others = plugin.index.branchesOf(current).filter((b) => b.path !== (branch == null ? void 0 : branch.path));
     if (others.length) {
       const also = section.createDiv({ cls: "leaves-nav-also" });
-      also.createSpan({ text: "Also in: " });
+      also.createSpan({ text: branch ? "Also in: " : "In: " });
       for (const b of others) {
         const chip = also.createEl("a", { cls: "leaves-nav-chip", text: b.basename });
         chip.setAttr("aria-label", `Focus on ${b.basename}`);
@@ -933,7 +933,7 @@ var LeavesNavigatorView = class extends import_obsidian6.ItemView {
     if (!related.length) {
       section.createDiv({
         cls: "leaves-nav-empty",
-        text: `No links to other ${branch.basename} leaves.`
+        text: branch ? `No links to other ${branch.basename} leaves.` : "No linked notes."
       });
       return;
     }
@@ -1266,35 +1266,38 @@ var LeavesNavigatorPlugin = class extends import_obsidian7.Plugin {
       await this.openFile(pick);
     });
   }
+  // The related commands never ask for a branch: a focused one narrows the
+  // results, otherwise they cover every note linked to or from this one.
   async openRandomRelatedLeaf() {
-    this.withBranch(async (branch) => {
-      const current = this.currentFile();
-      const related = current ? this.index.related(current, branch) : [];
-      const pick = this.pickRandom(related.map((r) => r.file));
-      if (pick) {
-        await this.openFile(pick);
-      } else if (this.settings.relatedFallbackToRandom) {
-        new import_obsidian7.Notice(`No related ${branch.basename} leaves here. Opening a random one.`);
-        await this.openRandomLeaf();
-      } else {
-        new import_obsidian7.Notice(`Leaves navigator: no related ${branch.basename} leaves here.`);
-      }
-    });
+    const current = this.currentFile();
+    if (!current) {
+      new import_obsidian7.Notice("Leaves navigator: no note open.");
+      return;
+    }
+    const branch = this.getFocusedBranch();
+    const pick = this.pickRandom(this.index.related(current, branch).map((r) => r.file));
+    if (pick) {
+      await this.openFile(pick);
+    } else if (branch && this.settings.relatedFallbackToRandom) {
+      new import_obsidian7.Notice(`No related ${branch.basename} leaves here. Opening a random one.`);
+      await this.openRandomLeaf();
+    } else {
+      new import_obsidian7.Notice(noneRelated(branch));
+    }
   }
   async chooseRelatedLeaf() {
-    this.withBranch((branch) => {
-      const current = this.currentFile();
-      if (!current) {
-        new import_obsidian7.Notice("Leaves navigator: no note open.");
-        return;
-      }
-      const related = this.index.related(current, branch);
-      if (!related.length) {
-        new import_obsidian7.Notice(`Leaves navigator: no related ${branch.basename} leaves here.`);
-        return;
-      }
-      new RelatedLeafModal(this.app, related, (r, newTab) => void this.openFile(r.file, newTab)).open();
-    });
+    const current = this.currentFile();
+    if (!current) {
+      new import_obsidian7.Notice("Leaves navigator: no note open.");
+      return;
+    }
+    const branch = this.getFocusedBranch();
+    const related = this.index.related(current, branch);
+    if (!related.length) {
+      new import_obsidian7.Notice(noneRelated(branch));
+      return;
+    }
+    new RelatedLeafModal(this.app, related, (r, newTab) => void this.openFile(r.file, newTab)).open();
   }
   searchLinkedNotes(hub) {
     const files = this.index.linkedTo(hub);
@@ -1362,3 +1365,6 @@ var LeavesNavigatorPlugin = class extends import_obsidian7.Plugin {
     this.refreshSoon();
   }
 };
+function noneRelated(branch) {
+  return `Leaves navigator: no ${branch ? `related ${branch.basename} leaves` : "linked notes"} here.`;
+}
