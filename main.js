@@ -166,7 +166,7 @@ var BranchIndex = class {
   /**
    * Leaves of `branch` connected to `file` by any link: body links, embeds,
    * frontmatter links (incl. the membership fields), and optionally backlinks.
-   * Without a branch, connected notes anywhere in the vault.
+   * Without a branch, connected notes anywhere in the vault except branch notes.
    */
   related(file, branch) {
     var _a, _b;
@@ -178,6 +178,7 @@ var BranchIndex = class {
       if (path === file.path || members && !members.has(path)) return;
       const target = this.app.vault.getAbstractFileByPath(path);
       if (!(target instanceof import_obsidian.TFile) || target.extension !== "md") return;
+      if (!branch && this.isBranchType(target)) return;
       const entry = (_a2 = found.get(path)) != null ? _a2 : { file: target, outgoing: false, incoming: false };
       entry[dir] = true;
       found.set(path, entry);
@@ -194,14 +195,15 @@ var BranchIndex = class {
   }
   /**
    * Every note in the vault that links to `file`, whatever its branch. Same as
-   * the base filter `file.hasLink(this.file)` and `file.path != this.file.path`.
+   * the base filter `file.hasLink(this.file)` and `file.path != this.file.path`,
+   * minus branch notes.
    */
   linkedTo(file) {
     const paths = /* @__PURE__ */ new Set();
     for (const [source, targets] of Object.entries(this.app.metadataCache.resolvedLinks)) {
       if (source !== file.path && targets[file.path]) paths.add(source);
     }
-    return this.toFiles(paths).sort(
+    return this.toFiles(paths).filter((f) => !this.isBranchType(f)).sort(
       (a, b) => a.basename.localeCompare(b.basename, void 0, { numeric: true })
     );
   }
@@ -249,11 +251,22 @@ var BranchIndex = class {
     this.branches = branches;
   }
   looksLikeBranch(file, s) {
-    var _a;
     const folder = trimSlashes(s.branchFolder);
     if (folder && !file.path.startsWith(folder + "/")) return false;
+    return !s.branchProperty.trim() || this.hasBranchProperty(file, s);
+  }
+  /**
+   * Marked as a branch by the property and value in settings, in any folder.
+   * With no property set, the branch folder decides; with neither, nothing does.
+   */
+  isBranchType(file) {
+    const s = this.getSettings();
+    if (s.branchProperty.trim()) return this.hasBranchProperty(file, s);
+    return !!trimSlashes(s.branchFolder) && this.looksLikeBranch(file, s);
+  }
+  hasBranchProperty(file, s) {
+    var _a;
     const prop = s.branchProperty.trim();
-    if (!prop) return true;
     const value = getProperty((_a = this.app.metadataCache.getFileCache(file)) == null ? void 0 : _a.frontmatter, prop);
     const wanted = s.branchValue.trim().toLowerCase();
     return flattenValues(value).some((v) => linkpathOf(v).toLowerCase() === wanted);

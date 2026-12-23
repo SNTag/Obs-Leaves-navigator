@@ -86,7 +86,7 @@ filters:
     - file.path != this.file.path
 ```
 
-Links in the body, embeds and frontmatter links all count.
+Links in the body, embeds and frontmatter links all count. Branch notes are left out: any note whose **Branch property** has the **Branch property value** from settings (`Obs type: Branch` by default), in whatever folder. If no property is set, notes in the branch folder are left out instead.
 
 - **Search** narrows the stack by title, alias, folder or tag (not note text). Words can be in any order. Enter opens the first match.
 - Click a card to open it; Ctrl/Cmd-click or middle-click opens it in a new tab.
@@ -129,7 +129,7 @@ Notes open in reading view by default. ←/→ are ignored while you are typing 
 
 Assign hotkeys in **Settings → Hotkeys** (search "Leaves Navigator"). The plugin sets no default hotkeys, following Obsidian's plugin guidelines.
 
-**Open random leaf** and **Open focused branch note** open the branch picker first when none is focused. Commands about the current note's links never ask: with no focused branch, the related-leaf commands and the panel's related list cover every note linked to or from the current one.
+**Open random leaf** and **Open focused branch note** open the branch picker first when none is focused. Commands about the current note's links never ask: with no focused branch, the related-leaf commands and the panel's related list cover every note linked to or from the current one, except branch notes.
 
 ### Random picks
 

@@ -229,3 +229,36 @@ test("study: editing a note doesn't reorder a recently-modified queue", async ()
 	assert.deepEqual(names(study.queue), ["Bonds", "Elsewhere"]);
 	assert.equal(study.index, 1);
 });
+
+test("linked notes: branch notes are left out, using the property and value from settings", () => {
+	const links = {
+		"Atlas/Branches/Biology.md": { [HUB]: 1 }, // Obs type: Branch
+		"Atlas/Branches/Physics.md": { [HUB]: 1 }, // Obs type: [[Branch]]
+		"Atlas/Branches/Draft.md": { [HUB]: 1 }, // in the folder, but not a branch
+		"Atlas/Leaves/Bonds.md": { [HUB]: 1 },
+	};
+	const check = (over: Partial<LeavesNavigatorSettings>, expected: string[]) => {
+		const { index, plugin, file } = setup(over);
+		plugin.app.metadataCache.resolvedLinks = links;
+		assert.deepEqual(names(index.linkedTo(file(HUB))), expected);
+		assert.deepEqual(names(index.related(file(HUB), null).map((r) => r.file)), expected);
+	};
+	check({}, ["Bonds", "Draft"]);
+	check({ branchFolder: "Somewhere/Else" }, ["Bonds", "Draft"]); // the property decides, not the folder
+	check({ branchValue: "Note" }, ["Biology", "Bonds", "Physics"]);
+	check({ branchProperty: "" }, ["Bonds"]); // no property: the folder decides
+	check({ branchProperty: "", branchFolder: "" }, ["Biology", "Bonds", "Draft", "Physics"]);
+});
+
+test("branch value can be a path, as in Obs type: Atlas/Branch", () => {
+	const { index, plugin, file } = setup({ branchValue: "Atlas/Branch", branchFolder: "Atlas/Branches/" });
+	const real = plugin.app.metadataCache.getFileCache;
+	plugin.app.metadataCache.getFileCache = (f: TFile) =>
+		f.basename === "Biology" ? { frontmatter: { "Obs type": "Atlas/Branch" } } : real(f);
+	plugin.app.metadataCache.resolvedLinks = {
+		"Atlas/Branches/Biology.md": { [HUB]: 1 },
+		"Atlas/Leaves/Bonds.md": { [HUB]: 1 },
+	};
+	assert.deepEqual(names(index.getBranches()), ["Biology"]);
+	assert.deepEqual(names(index.linkedTo(file(HUB))), ["Bonds"]);
+});
