@@ -44,6 +44,7 @@ function setup(over: Partial<LeavesNavigatorSettings> = {}) {
 		saveSettings: async () => plugin.index.invalidate(),
 		getFocusedBranch: () => app.vault.getAbstractFileByPath(settings.focusedBranch),
 		currentFile: () => current,
+		noteView: () => null,
 		openFile: async (f: TFile, _newTab: boolean, mode?: string) => {
 			current = f;
 			opened.push({ path: f.path, mode });
@@ -261,4 +262,22 @@ test("branch value can be a path, as in Obs type: Atlas/Branch", () => {
 	};
 	assert.deepEqual(names(index.getBranches()), ["Biology"]);
 	assert.deepEqual(names(index.linkedTo(file(HUB))), ["Bonds"]);
+});
+
+test("exit returns to the original note as it was open; exit-here and branch study stay put", async () => {
+	const { study, plugin, file, opened } = setupLinked({ studyBranches: ["Atlas/Branches/Physics.md"] });
+	plugin.noteView = () => ({ file: file(HUB), getMode: () => "source" });
+	await study.startLinked(file(HUB));
+	await study.next();
+	await study.exit();
+	assert.equal(study.active, false);
+	assert.deepEqual(opened.at(-1), { path: HUB, mode: "source" });
+
+	await study.startLinked(file(HUB));
+	study.stop();
+	assert.equal(opened.at(-1)?.path, "Atlas/Leaves/Bonds.md");
+
+	await study.start();
+	await study.exit();
+	assert.equal(opened.at(-1)?.path, "Atlas/Leaves/Entropy.md");
 });

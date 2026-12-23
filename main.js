@@ -387,7 +387,7 @@ var LinkedNotesView = class extends import_obsidian2.ItemView {
     const flip = root.createEl("button", { cls: flipping ? "" : "mod-cta" });
     flip.setText(flipping ? "Stop flipping" : `Flip through all ${files.length}`);
     flip.addEventListener("click", () => {
-      if (flipping) study.stop();
+      if (flipping) void study.exit();
       else void study.startLinked(hub);
     });
     const input = root.createEl("input", {
@@ -653,11 +653,14 @@ var StudySession = class {
   }
   /** Flip through the notes that link to `hub`. */
   async startLinked(hub) {
+    var _a;
     if (!this.plugin.index.linkedTo(hub).length) {
       new import_obsidian5.Notice(`Leaves navigator: no notes link to ${hub.basename}.`);
       return;
     }
     this.hub = hub;
+    const view = this.plugin.noteView(hub);
+    this.hubMode = ((_a = view == null ? void 0 : view.file) == null ? void 0 : _a.path) === hub.path ? view.getMode() : void 0;
     await this.begin();
   }
   async start() {
@@ -688,6 +691,16 @@ var StudySession = class {
     new import_obsidian5.Notice(`Studying ${this.queue.length} notes. Use \u25C0 \u25B6 or \u2190/\u2192.`);
     this.changed();
   }
+  /** Stop, and when flipping through linked notes, return to the note they link to. */
+  async exit() {
+    var _a;
+    const { hub, hubMode } = this;
+    this.stop();
+    if (!hub || ((_a = this.plugin.currentFile()) == null ? void 0 : _a.path) === hub.path) return;
+    if (!this.plugin.app.vault.getAbstractFileByPath(hub.path)) return;
+    await this.plugin.openFile(hub, false, hubMode);
+  }
+  /** Stop and stay on the open note. */
   stop() {
     if (!this.active) return;
     this.active = false;
@@ -697,7 +710,7 @@ var StudySession = class {
     this.changed();
   }
   async toggle() {
-    if (this.active) this.stop();
+    if (this.active) await this.exit();
     else await this.start();
   }
   /**
@@ -893,7 +906,7 @@ var StudySession = class {
     button("chevron-right", "Next (\u2192)", () => void this.next(), "is-big");
     button("pencil", "Edit / back to review (Esc twice)", () => void this.toggleEdit());
     button("shuffle", "Shuffle queue", () => this.reshuffle());
-    button("x", "Stop studying", () => this.stop());
+    button("x", this.hub ? `Exit to ${this.hub.basename}` : "Stop studying", () => void this.exit());
   }
   destroy() {
     var _a;
@@ -1193,6 +1206,15 @@ var LeavesNavigatorPlugin = class extends import_obsidian7.Plugin {
     this.addCommand({
       id: "study-exit",
       name: "Study: exit",
+      checkCallback: (checking) => {
+        if (!this.study.active) return false;
+        if (!checking) void this.study.exit();
+        return true;
+      }
+    });
+    this.addCommand({
+      id: "study-exit-here",
+      name: "Study: exit and stay on this note",
       checkCallback: (checking) => {
         if (!this.study.active) return false;
         if (!checking) this.study.stop();

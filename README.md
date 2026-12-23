@@ -91,7 +91,7 @@ Links in the body, embeds and frontmatter links all count. Branch notes are left
 - **Search** narrows the stack by title, alias, folder or tag (not note text). Words can be in any order. Enter opens the first match.
 - Click a card to open it; Ctrl/Cmd-click or middle-click opens it in a new tab.
 - **Pin** keeps the current stack while you open notes from it. Without it, the panel moves on to the note you opened.
-- **Flip through all** goes through the whole stack with the study controls below (◀ ▶ bar, ← / →, hotkeys), using the study order setting. The panel stays on the original note until you stop; click its name to go back to it.
+- **Flip through all** goes through the whole stack with the study controls below (◀ ▶ bar, ← / →, hotkeys), using the study order setting. The panel stays on the original note until you stop. **Stop flipping**, the bar's ✕ and **Study: exit** take you back to that note; **Study: exit and stay on this note** leaves you on the one you reached.
 
 ### Study mode
 
@@ -123,7 +123,8 @@ Notes open in reading view by default. ←/→ are ignored while you are typing 
 | Flip through notes linked to the current note | Review the whole stack one note after another |
 | Start/stop studying the selected branches | Toggle study mode |
 | Study: next note / Study: previous note | Move through the study queue (starts studying if it's off) |
-| Study: exit | Stop studying or flipping through linked notes; the open note stays open |
+| Study: exit | Stop. When flipping through linked notes, go back to the note you started from; when studying branches, stay where you are |
+| Study: exit and stay on this note | Stop and stay on the open note |
 | Study: edit note / back to review | Same as pressing Esc twice while studying |
 | Study: shuffle queue | Shuffle the remaining queue |
 | Study the current note's branches only | Select the current note's branches and start studying |

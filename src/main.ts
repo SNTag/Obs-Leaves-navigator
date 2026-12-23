@@ -103,6 +103,15 @@ export default class LeavesNavigatorPlugin extends Plugin {
 			name: "Study: exit",
 			checkCallback: (checking) => {
 				if (!this.study.active) return false;
+				if (!checking) void this.study.exit();
+				return true;
+			},
+		});
+		this.addCommand({
+			id: "study-exit-here",
+			name: "Study: exit and stay on this note",
+			checkCallback: (checking) => {
+				if (!this.study.active) return false;
 				if (!checking) this.study.stop();
 				return true;
 			},

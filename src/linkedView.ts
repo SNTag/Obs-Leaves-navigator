@@ -94,7 +94,7 @@ export class LinkedNotesView extends ItemView {
 		const flip = root.createEl("button", { cls: flipping ? "" : "mod-cta" });
 		flip.setText(flipping ? "Stop flipping" : `Flip through all ${files.length}`);
 		flip.addEventListener("click", () => {
-			if (flipping) study.stop();
+			if (flipping) void study.exit();
 			else void study.startLinked(hub);
 		});
 

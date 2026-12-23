@@ -12,6 +12,8 @@ export class StudySession {
 	index = -1;
 	/** Set when flipping through the notes linked to this one instead of the selected branches. */
 	hub: TFile | null = null;
+	/** How the hub was open before we started, to put it back the same way. */
+	private hubMode: "preview" | "source" | undefined;
 	private barEl: HTMLElement | null = null;
 	/** Set while we open a file ourselves, so file-open doesn't fight us. */
 	private navigating = false;
@@ -36,6 +38,8 @@ export class StudySession {
 			return;
 		}
 		this.hub = hub;
+		const view = this.plugin.noteView(hub);
+		this.hubMode = view?.file?.path === hub.path ? view.getMode() : undefined;
 		await this.begin();
 	}
 
@@ -71,6 +75,16 @@ export class StudySession {
 		this.changed();
 	}
 
+	/** Stop, and when flipping through linked notes, return to the note they link to. */
+	async exit(): Promise<void> {
+		const { hub, hubMode } = this;
+		this.stop();
+		if (!hub || this.plugin.currentFile()?.path === hub.path) return;
+		if (!this.plugin.app.vault.getAbstractFileByPath(hub.path)) return; // deleted meanwhile
+		await this.plugin.openFile(hub, false, hubMode);
+	}
+
+	/** Stop and stay on the open note. */
 	stop(): void {
 		if (!this.active) return;
 		this.active = false;
@@ -81,7 +95,7 @@ export class StudySession {
 	}
 
 	async toggle(): Promise<void> {
-		if (this.active) this.stop();
+		if (this.active) await this.exit();
 		else await this.start();
 	}
 
@@ -314,7 +328,7 @@ export class StudySession {
 		button("chevron-right", "Next (→)", () => void this.next(), "is-big");
 		button("pencil", "Edit / back to review (Esc twice)", () => void this.toggleEdit());
 		button("shuffle", "Shuffle queue", () => this.reshuffle());
-		button("x", "Stop studying", () => this.stop());
+		button("x", this.hub ? `Exit to ${this.hub.basename}` : "Stop studying", () => void this.exit());
 	}
 
 	destroy(): void {
