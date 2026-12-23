@@ -31,6 +31,8 @@ export interface LeavesNavigatorSettings {
 	/** Open study notes in reading view so ←/→ are never taken by the editor. */
 	studyReadingView: boolean;
 	studyArrowKeys: boolean;
+	/** Esc twice switches between reviewing and editing the note. */
+	studyDoubleEsc: boolean;
 	studyShowBar: boolean;
 	/** Put each selected branch note before its leaves. */
 	studyIncludeBranchNote: boolean;
@@ -54,6 +56,7 @@ export const DEFAULT_SETTINGS: LeavesNavigatorSettings = {
 	studyWrap: true,
 	studyReadingView: true,
 	studyArrowKeys: true,
+	studyDoubleEsc: true,
 	studyShowBar: true,
 	studyIncludeBranchNote: false,
 };

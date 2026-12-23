@@ -50,6 +50,7 @@ var DEFAULT_SETTINGS = {
   studyWrap: true,
   studyReadingView: true,
   studyArrowKeys: true,
+  studyDoubleEsc: true,
   studyShowBar: true,
   studyIncludeBranchNote: false
 };
@@ -95,6 +96,20 @@ function linkpathOf(value) {
   s = s.split("|")[0].split("#")[0].trim();
   return s.replace(/\.md$/i, "");
 }
+var DoublePress = class {
+  constructor(windowMs) {
+    this.windowMs = windowMs;
+    this.last = -Infinity;
+  }
+  press(now) {
+    const double = now - this.last <= this.windowMs;
+    this.last = double ? -Infinity : now;
+    return double;
+  }
+  reset() {
+    this.last = -Infinity;
+  }
+};
 function shuffled(items, rand = Math.random) {
   const a = items.slice();
   for (let i = a.length - 1; i > 0; i--) {
@@ -581,6 +596,11 @@ var LeavesNavigatorSettingTab = class extends import_obsidian4.PluginSettingTab 
       "studyReadingView"
     );
     toggle("Arrow keys", "\u2190 and \u2192 go to the previous and next note while studying, except while typing.", "studyArrowKeys");
+    toggle(
+      "Esc twice to edit",
+      "While studying, press Esc twice to edit the note, and twice again to go back to reviewing. Turn off if it gets in the way of Vim key bindings.",
+      "studyDoubleEsc"
+    );
     toggle("Floating buttons", "Show the \u25C0 n / N \u25B6 bar at the bottom of the window while studying.", "studyShowBar");
     toggle("Include branch notes", "Put each selected branch note before its leaves.", "studyIncludeBranchNote");
   }
@@ -607,6 +627,7 @@ var StudySession = class {
     this.barEl = null;
     /** Set while we open a file ourselves, so file-open doesn't fight us. */
     this.navigating = false;
+    this.escape = new DoublePress(500);
   }
   get current() {
     var _a;
@@ -675,7 +696,7 @@ var StudySession = class {
     const keep = this.current;
     const order = this.plugin.settings.studyOrder;
     const fresh = this.buildQueue();
-    if (order === "shuffle") {
+    if (order === "shuffle" || order === "modified" && !navigate) {
       const freshPaths = new Set(fresh.map((f) => f.path));
       const kept = this.queue.filter((f) => freshPaths.has(f.path));
       const keptPaths = new Set(kept.map((f) => f.path));
@@ -731,12 +752,25 @@ var StudySession = class {
     await this.openCurrent();
     this.changed();
   }
-  async openCurrent() {
+  /** Reading → edit the note in front; editing → back to reviewing the queued note. */
+  async toggleEdit() {
+    var _a, _b;
+    if (!this.active) return;
+    const view = this.plugin.noteView(this.current);
+    if ((view == null ? void 0 : view.getMode()) === "preview") {
+      await this.plugin.setNoteMode(view, "source");
+    } else if (view && ((_a = view.file) == null ? void 0 : _a.path) === ((_b = this.current) == null ? void 0 : _b.path)) {
+      await this.plugin.setNoteMode(view, "preview");
+    } else {
+      await this.openCurrent("preview");
+    }
+  }
+  async openCurrent(mode = this.plugin.settings.studyReadingView ? "preview" : void 0) {
     const file = this.current;
     if (!file) return;
     this.navigating = true;
     try {
-      await this.plugin.openFile(file, false, this.plugin.settings.studyReadingView ? "preview" : void 0);
+      await this.plugin.openFile(file, false, mode);
     } finally {
       this.navigating = false;
     }
@@ -752,7 +786,13 @@ var StudySession = class {
   }
   onKeydown(evt) {
     var _a, _b;
-    if (!this.active || !this.plugin.settings.studyArrowKeys) return;
+    if (!this.active) return;
+    if (evt.key === "Escape") {
+      this.onEscape(evt);
+      return;
+    }
+    this.escape.reset();
+    if (!this.plugin.settings.studyArrowKeys) return;
     if (evt.key !== "ArrowLeft" && evt.key !== "ArrowRight") return;
     if (evt.ctrlKey || evt.metaKey || evt.altKey || evt.shiftKey) return;
     if (isTyping(evt.target)) return;
@@ -761,6 +801,20 @@ var StudySession = class {
     evt.preventDefault();
     evt.stopPropagation();
     void (evt.key === "ArrowLeft" ? this.prev() : this.next());
+  }
+  onEscape(evt) {
+    var _a;
+    if (!this.plugin.settings.studyDoubleEsc || evt.repeat || evt.isComposing) return;
+    const target = evt.target;
+    const doc = (_a = target == null ? void 0 : target.ownerDocument) != null ? _a : activeDocument;
+    if (evt.ctrlKey || evt.metaKey || evt.altKey || evt.shiftKey || doc.querySelector(".modal-container, .suggestion-container, .menu") || isTyping(target) && !(target == null ? void 0 : target.closest("[data-type='markdown']"))) {
+      this.escape.reset();
+      return;
+    }
+    if (!this.escape.press(Date.now())) return;
+    evt.preventDefault();
+    evt.stopPropagation();
+    void this.toggleEdit();
   }
   buildQueue() {
     const s = this.plugin.settings;
@@ -824,6 +878,7 @@ var StudySession = class {
       if (names.length) info.createDiv({ cls: "leaves-nav-bar-branch", text: names.join(", ") });
     }
     button("chevron-right", "Next (\u2192)", () => void this.next(), "is-big");
+    button("pencil", "Edit / back to review (Esc twice)", () => void this.toggleEdit());
     button("shuffle", "Shuffle queue", () => this.reshuffle());
     button("x", "Stop studying", () => this.stop());
   }
@@ -1123,6 +1178,15 @@ var LeavesNavigatorPlugin = class extends import_obsidian7.Plugin {
     this.addCommand({ id: "study-next", name: "Study: next note", callback: () => void this.study.next() });
     this.addCommand({ id: "study-prev", name: "Study: previous note", callback: () => void this.study.prev() });
     this.addCommand({
+      id: "study-toggle-edit",
+      name: "Study: edit note / back to review",
+      checkCallback: (checking) => {
+        if (!this.study.active) return false;
+        if (!checking) void this.study.toggleEdit();
+        return true;
+      }
+    });
+    this.addCommand({
       id: "study-shuffle",
       name: "Study: shuffle queue",
       checkCallback: (checking) => {
@@ -1210,6 +1274,26 @@ var LeavesNavigatorPlugin = class extends import_obsidian7.Plugin {
     if (view == null ? void 0 : view.file) return view.file;
     if (this.lastFile && this.app.vault.getAbstractFileByPath(this.lastFile.path)) return this.lastFile;
     return null;
+  }
+  /** The note view in front; if the sidebar has focus, the one showing `file`. */
+  noteView(file) {
+    var _a;
+    const active = this.app.workspace.getActiveViewOfType(import_obsidian7.MarkdownView);
+    if (active) return active;
+    for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+      if (leaf.view instanceof import_obsidian7.MarkdownView && file && ((_a = leaf.view.file) == null ? void 0 : _a.path) === file.path) return leaf.view;
+    }
+    return null;
+  }
+  /** Switch a note between reading and editing, keeping the scroll position. */
+  async setNoteMode(view, mode) {
+    const scroll = view.currentMode.getScroll();
+    const state = view.leaf.getViewState();
+    await view.leaf.setViewState({ ...state, active: true, state: { ...state.state, mode } });
+    this.app.workspace.setActiveLeaf(view.leaf, { focus: true });
+    view.currentMode.applyScroll(scroll);
+    if (mode === "source") view.editor.focus();
+    else view.editor.blur();
   }
   // ── Actions ──────────────────────────────────────────────────────────────
   chooseBranch(then) {

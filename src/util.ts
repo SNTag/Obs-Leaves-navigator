@@ -46,6 +46,23 @@ export function linkpathOf(value: string): string {
 	return s.replace(/\.md$/i, "");
 }
 
+/** True on the second of two calls to `press` within `windowMs`, with no `reset` between. */
+export class DoublePress {
+	private last = -Infinity;
+
+	constructor(private windowMs: number) {}
+
+	press(now: number): boolean {
+		const double = now - this.last <= this.windowMs;
+		this.last = double ? -Infinity : now;
+		return double;
+	}
+
+	reset(): void {
+		this.last = -Infinity;
+	}
+}
+
 /** Fisher–Yates shuffle into a new array. */
 export function shuffled<T>(items: T[], rand: () => number = Math.random): T[] {
 	const a = items.slice();

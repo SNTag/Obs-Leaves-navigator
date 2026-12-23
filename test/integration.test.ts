@@ -182,3 +182,50 @@ test("related: no branch means linked notes anywhere; a branch narrows them", ()
 	assert.deepEqual(related(null), ["Bonds", "Elsewhere", "Mito"]);
 	assert.deepEqual(related(file("Atlas/Branches/Biology.md")), ["Mito"]);
 });
+
+test("study: Esc twice edits the note, twice again goes back to reviewing", async () => {
+	const { study, plugin, file, opened } = setupLinked();
+	await study.startLinked(file(HUB));
+	let mode = "preview";
+	const view = { file: study.current, getMode: () => mode };
+	plugin.noteView = () => view;
+	plugin.setNoteMode = async (_v: unknown, m: string) => void (mode = m);
+	const key = async (k: string, extra: Record<string, unknown> = {}) => {
+		study.onKeydown({ key: k, target: null, preventDefault() {}, stopPropagation() {}, ...extra } as any);
+		await new Promise((r) => setTimeout(r));
+	};
+	await key("Escape");
+	assert.equal(mode, "preview");
+	await key("Escape");
+	assert.equal(mode, "source");
+	await key("Escape");
+	await key("a"); // another key in between
+	await key("Escape");
+	assert.equal(mode, "source");
+	await key("Escape");
+	assert.equal(mode, "preview");
+
+	// Editing some other note: going back reopens the queued one.
+	mode = "source";
+	view.file = file("Atlas/Leaves/Quarks.md");
+	await key("Escape");
+	await key("Escape");
+	assert.deepEqual(opened.at(-1), { path: "Atlas/Leaves/Bonds.md", mode: "preview" });
+
+	plugin.settings.studyDoubleEsc = false;
+	const before = opened.length;
+	await key("Escape");
+	await key("Escape");
+	assert.equal(opened.length, before);
+});
+
+test("study: editing a note doesn't reorder a recently-modified queue", async () => {
+	const { study, file } = setupLinked({ studyOrder: "modified" });
+	file("Atlas/Leaves/Bonds.md").stat.mtime = 2;
+	await study.startLinked(file(HUB));
+	await study.next();
+	file("Inbox/Elsewhere.md").stat.mtime = 9;
+	await study.rebuild(false);
+	assert.deepEqual(names(study.queue), ["Bonds", "Elsewhere"]);
+	assert.equal(study.index, 1);
+});

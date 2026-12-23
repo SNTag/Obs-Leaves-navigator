@@ -103,6 +103,8 @@ Links in the body, embeds and frontmatter links all count.
    - **Study: next note** / **Study: previous note**, which you can bind to any hotkey;
    - the panel's ◀ ▶ buttons, or clicking a note in its **Queue** list.
 
+**To edit a note mid-review,** press **Esc** twice. The note switches to editing with the cursor ready, and ← / → move the cursor as usual. Press **Esc** twice again to go back to reviewing where you left off. The bar's pencil button and the **Study: edit note / back to review** command do the same.
+
 Notes open in reading view by default. ←/→ are ignored while you are typing in the editor or a text box, so reading view lets them always flip notes. Ticking or unticking a branch while studying updates the queue and keeps your place, and opening a queued note any other way moves the position to it. **Study the current note's branches only** narrows the queue to the branches of the note you're on and starts studying.
 
 ### Commands
@@ -117,10 +119,11 @@ Notes open in reading view by default. ←/→ are ignored while you are typing 
 | Choose related leaf | Pick from those related leaves |
 | Open focused branch note | Jump back to the hub note |
 | Open linked notes panel | Opens the stack of notes linking to the current note |
-| Search notes linked to the current note | The same stack in a fuzzy picker |
-| Flip through notes linked to the current note | Study that stack |
+| Search notes linked to the current note | Find one note in the stack by name and jump to it |
+| Flip through notes linked to the current note | Review the whole stack one note after another |
 | Start/stop studying the selected branches | Toggle study mode |
 | Study: next note / Study: previous note | Move through the study queue (starts studying if it's off) |
+| Study: edit note / back to review | Same as pressing Esc twice while studying |
 | Study: shuffle queue | Shuffle the remaining queue |
 | Study the current note's branches only | Select the current note's branches and start studying |
 
@@ -152,6 +155,7 @@ Assign hotkeys in **Settings → Hotkeys** (search "Leaves Navigator"). The plug
 | Study: wrap around | on | After the last note, go back to the first. |
 | Study: open in reading view | on | So ←/→ always flip notes. |
 | Study: arrow keys | on | ←/→ go to the previous/next note while studying. |
+| Study: Esc twice to edit | on | Esc twice switches between reviewing and editing the note. |
 | Study: floating buttons | on | Show the ◀ ▶ bar while studying. |
 | Study: include branch notes | off | Put each selected branch note before its leaves. |
 

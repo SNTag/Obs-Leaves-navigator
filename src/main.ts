@@ -99,6 +99,15 @@ export default class LeavesNavigatorPlugin extends Plugin {
 		this.addCommand({ id: "study-next", name: "Study: next note", callback: () => void this.study.next() });
 		this.addCommand({ id: "study-prev", name: "Study: previous note", callback: () => void this.study.prev() });
 		this.addCommand({
+			id: "study-toggle-edit",
+			name: "Study: edit note / back to review",
+			checkCallback: (checking) => {
+				if (!this.study.active) return false;
+				if (!checking) void this.study.toggleEdit();
+				return true;
+			},
+		});
+		this.addCommand({
 			id: "study-shuffle",
 			name: "Study: shuffle queue",
 			checkCallback: (checking) => {
@@ -199,6 +208,27 @@ export default class LeavesNavigatorPlugin extends Plugin {
 		if (view?.file) return view.file;
 		if (this.lastFile && this.app.vault.getAbstractFileByPath(this.lastFile.path)) return this.lastFile;
 		return null;
+	}
+
+	/** The note view in front; if the sidebar has focus, the one showing `file`. */
+	noteView(file: TFile | null): MarkdownView | null {
+		const active = this.app.workspace.getActiveViewOfType(MarkdownView);
+		if (active) return active;
+		for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+			if (leaf.view instanceof MarkdownView && file && leaf.view.file?.path === file.path) return leaf.view;
+		}
+		return null;
+	}
+
+	/** Switch a note between reading and editing, keeping the scroll position. */
+	async setNoteMode(view: MarkdownView, mode: "preview" | "source"): Promise<void> {
+		const scroll = view.currentMode.getScroll();
+		const state = view.leaf.getViewState();
+		await view.leaf.setViewState({ ...state, active: true, state: { ...state.state, mode } });
+		this.app.workspace.setActiveLeaf(view.leaf, { focus: true });
+		view.currentMode.applyScroll(scroll);
+		if (mode === "source") view.editor.focus();
+		else view.editor.blur(); // so ←/→ flip notes again
 	}
 
 	// ── Actions ──────────────────────────────────────────────────────────────
